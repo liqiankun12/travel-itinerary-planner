@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref,computed,onMounted,onBeforeUnmount } from 'vue'
 interface ItineraryItem { id:string; attractionId:string; order:number; durationMinutes:number }
-interface DayPlan { id:string; dayIndex:number; startMinutes:number; endMinutes:number; items:ItineraryItem[]; expenses:unknown[] }
+interface DayPlan { id:string; dayIndex:number; startMinutes:number; endMinutes:number; items:ItineraryItem[]; expenses:{id:string;name:string;amountCents:number}[] }
 interface Trip { id:string; name:string; startDate:string; dayCount:number; budgetLimitCents:number; revision:number; days:DayPlan[] }
 interface Spot { id:string; name:string; ticketCents:number; defaultDurationMinutes?:number; category?:string; image?:string; description?:string; openMinutes?:number; closeMinutes?:number }
 const trips=ref<Trip[]>([]), spots=ref<Spot[]>([]), trip=ref<Trip|null>(null), selected=ref(0)
@@ -12,6 +12,32 @@ const currentItems=computed(()=>trip.value?.days[selected.value]?.items ?? [])
 const totalItems=computed(()=>trip.value?.days.reduce((n,d)=>n+d.items.length,0) ?? 0)
 const dayMinutes=computed(()=>currentItems.value.reduce((n,item)=>n+item.durationMinutes,0))
 const ticketSubtotal=computed(()=>currentItems.value.reduce((n,item)=>n+(spots.value.find(s=>s.id===item.attractionId)?.ticketCents ?? 0),0))
+const expenseName=ref('餐饮'), expenseAmount=ref('0'), activeStop=ref('')
+const expenseTotal=computed(()=>trip.value?.days[selected.value]?.expenses.reduce((sum,e)=>sum+e.amountCents,0)??0)
+const tripTotal=computed(()=>trip.value?.days.reduce((sum,d)=>sum+d.expenses.reduce((n,e)=>n+e.amountCents,0)+d.items.reduce((n,i)=>n+(findSpot(i.attractionId)?.ticketCents??0),0),0)??0)
+const schedule=computed(()=>{
+ let cursor=trip.value?.days[selected.value]?.startMinutes??0
+ return currentItems.value.map(item=>{
+  const spot=findSpot(item.attractionId), arrival=cursor, start=Math.max(arrival,spot?.openMinutes??0), end=start+item.durationMinutes
+  cursor=end
+  return {id:item.id,start,end,wait:start-arrival,closed:end>(spot?.closeMinutes??1440)}
+ })
+})
+const overtime=computed(()=>schedule.value.length?Math.max(0,schedule.value[schedule.value.length-1].end-(trip.value?.days[selected.value]?.endMinutes??1440)):0)
+function editTime(field:'startMinutes'|'endMinutes',event:Event){
+ if(busy.value||!trip.value)return
+ const input=event.target as HTMLInputElement,day=trip.value.days[selected.value],parts=input.value.split(':'),value=Number(parts[0])*60+Number(parts[1])
+ if(!input.value||!Number.isInteger(value)||value<0||value>=1440||(field==='startMinutes'?value>=day.endMinutes:value<=day.startMinutes)){input.value=clock(day[field]);status.value='每日开始时间须早于结束时间';return}
+ day[field]=value;dirty.value=true;status.value='未保存'
+}
+function addExpense(){
+ if(busy.value||!trip.value)return
+ const text=expenseAmount.value.trim(),value=Math.round(Number(text)*100),label=expenseName.value.trim()
+ if(!label||label.length>50||!/^\d+(\.\d{1,2})?$/.test(text)||!Number.isSafeInteger(value)||value>100000000){status.value='费用名称须为1至50字，金额须为非负且最多两位小数';return}
+ trip.value.days[selected.value].expenses.push({id:crypto.randomUUID(),name:label,amountCents:value});dirty.value=true;status.value='未保存'
+}
+function deleteExpense(index:number){if(busy.value||!trip.value)return;trip.value.days[selected.value].expenses.splice(index,1);dirty.value=true;status.value='未保存'}
+function focusStop(id:string){activeStop.value=id;document.getElementById('stop-'+id)?.scrollIntoView({block:'nearest',behavior:'smooth'})}
 const saveLabel=computed(()=>busy.value?'正在处理':dirty.value?'有未保存修改':'已同步')
 function money(cents:number){return (cents/100).toFixed(2)}
 function clock(minutes:number){return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0')}
@@ -23,6 +49,12 @@ function dayDate(index:number){
 }
 function findSpot(id:string){return spots.value.find(s=>s.id===id)}
 function showDetails(spot:Spot){detail.value=spot;dialog.value?.showModal()}
+const fallbackImage='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450"><rect width="800" height="450" fill="#e6ede3"/><path d="M0 360L220 150L390 300L560 190L800 360V450H0Z" fill="#b6cbb5"/><text x="400" y="100" text-anchor="middle" fill="#284e40" font-size="28">图片暂不可用</text></svg>')
+function imageFailed(event:Event){
+ const image=event.target as HTMLImageElement
+ if(image.dataset.fallback==='true'){image.style.visibility='hidden';return}
+ image.dataset.fallback='true';image.alt='图片暂不可用，风景示意占位';image.src=fallbackImage
+}
 function imageFor(spot:Spot){return spot.image || '/images/lake.jpg'}
 
 const dirty=ref(false)
@@ -113,7 +145,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
     <section v-if="!trip" class="home">
       <div class="hero">
         <div class="hero-copy"><p class="eyebrow">从一个想去的地方开始</p><h1>把期待，<br>排进每一天。</h1><p class="hero-description">选好目的地，安排喜欢的风景。<br>你的下一段旅程，在这里慢慢成形。</p><a href="#new-trip" class="text-link">开始规划 <span>↗</span></a></div>
-        <div class="hero-image"><img src="/images/lake.jpg" alt="湖泊与山间旅行风景示意"><span class="photo-caption">留一点时间，给沿途的风景</span></div>
+        <div class="hero-image"><img @error="imageFailed" src="/images/lake.jpg" alt="湖泊与山间旅行风景示意"><span class="photo-caption">留一点时间，给沿途的风景</span></div>
       </div>
       <section id="new-trip" class="create-panel">
         <div><p class="eyebrow">新的出发</p><h2>创建一份旅行</h2></div>
@@ -127,7 +159,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
         <div class="section-heading"><div><p class="eyebrow">继续你的计划</p><h2>我的旅行</h2></div><span class="muted">{{trips.length}} 份行程</span></div>
         <div v-if="trips.length" class="trip-grid">
           <button v-for="t in trips" :key="t.id" class="trip-card" @click="open(t.id)" :disabled="busy">
-            <span class="trip-thumb"><img src="/images/lake.jpg" alt="" loading="lazy"></span>
+            <span class="trip-thumb"><img @error="imageFailed" src="/images/lake.jpg" alt="" loading="lazy"></span>
             <span class="trip-card-body"><span class="muted">{{t.startDate}} 出发 · {{t.dayCount}} 天</span><strong>{{t.name}}</strong><span class="trip-card-bottom">打开行程 <span>↗</span></span></span>
           </button>
         </div>
@@ -144,7 +176,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
           <label class="search-label"><span>搜索景点</span><input v-model="query" type="search" placeholder="想去哪里？" aria-label="搜索景点"></label>
           <div class="filters" aria-label="景点分类"><button v-for="c in categories" :key="c" @click="category=c" :class="{active:category===c}" :aria-pressed="category===c">{{c}}</button></div>
           <article v-for="spot in filteredSpots" :key="spot.id" class="spot-card">
-            <button class="spot-image" @click="showDetails(spot)" :aria-label="'查看'+spot.name+'详情'"><img :src="imageFor(spot)" :alt="spot.name+'风景示意'" loading="lazy"><span>{{spot.category || '景点'}}</span></button>
+            <button class="spot-image" @click="showDetails(spot)" :aria-label="'查看'+spot.name+'详情'"><img @error="imageFailed" :src="imageFor(spot)" :alt="spot.name+'风景示意'" loading="lazy"><span>{{spot.category || '景点'}}</span></button>
             <div class="spot-body"><div class="spot-title"><h3>{{spot.name}}</h3><strong>{{spot.ticketCents===0?'免费':'¥'+money(spot.ticketCents)}}</strong></div><p class="muted">建议停留 {{spot.defaultDurationMinutes || 60}} 分钟</p><div class="spot-actions"><button class="text-link" @click="showDetails(spot)">查看详情 ↗</button><button class="button compact" @click="add(spot)" :disabled="busy">加入当天 +</button></div></div>
           </article>
           <div v-if="!filteredSpots.length" class="empty-state small"><h3>还没有找到</h3><p>换个关键词，或选择其他分类。</p><button class="text-link" @click="query='';category='全部'">清除筛选</button></div>
@@ -153,9 +185,11 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
         <section class="day-planner">
           <nav class="day-tabs" aria-label="旅行日期"><button v-for="(day,index) in trip.days" :key="day.id" @click="selected=Number(index)" :class="{active:selected===Number(index)}" :aria-pressed="selected===Number(index)"><strong>第{{day.dayIndex}}天</strong><span>{{dayDate(Number(index))}}</span><small>{{day.items.length}} 站</small></button></nav>
           <div class="day-heading"><div><p class="eyebrow">{{dayDate(selected)}}</p><h2>今天，慢慢走。</h2></div><span class="day-hours">{{clock(trip.days[selected].startMinutes)}} — {{clock(trip.days[selected].endMinutes)}}</span></div>
+          <div class="time-controls"><label>开始时间<input type="time" :value="clock(trip.days[selected].startMinutes)" @change="editTime('startMinutes',$event)" :disabled="busy"></label><label>结束时间<input type="time" :value="clock(trip.days[selected].endMinutes)" @change="editTime('endMinutes',$event)" :disabled="busy"></label></div>
+          <p class="calculation-note">时间检查不含交通耗时，交通数据尚未提供。</p><p v-if="overtime" role="alert">超出每日结束时间 {{overtime}} 分钟</p>
           <div v-if="currentItems.length" class="timeline">
-            <article v-for="(item,index) in currentItems" :key="item.id" class="itinerary-card">
-              <span class="stop-number">{{Number(index)+1}}</span><div class="itinerary-content"><div class="itinerary-title"><span class="muted">{{findSpot(item.attractionId)?.category || '景点'}}</span><span class="muted">停留 {{item.durationMinutes}} 分钟</span></div><h3>{{findSpot(item.attractionId)?.name || item.attractionId}}</h3><p>{{findSpot(item.attractionId)?.description || '给这一站留一段充裕的时间。'}}</p><div class="item-edit"><label>停留分钟<input type="number" min="1" max="720" step="1" :value="item.durationMinutes" @change="duration(item,$event)" :disabled="busy" :aria-label="'停留分钟'+findSpot(item.attractionId)?.name"></label><label>移至日期<select @change="transfer(Number(index),$event)" :disabled="busy" :aria-label="'移动日期'+findSpot(item.attractionId)?.name"><option value="">选择日期</option><option v-for="(day,dayIndex) in trip.days" :key="day.id" :value="dayIndex" :disabled="Number(dayIndex)===selected">第{{day.dayIndex}}天</option></select></label></div><div class="item-toolbar"><button @click="move(Number(index),-1)" :disabled="busy || index===0" :aria-label="'上移'+findSpot(item.attractionId)?.name">↑ 上移</button><button @click="move(Number(index),1)" :disabled="busy || index===currentItems.length-1" :aria-label="'下移'+findSpot(item.attractionId)?.name">↓ 下移</button><button @click="remove(Number(index))" :disabled="busy" class="danger">删除</button></div></div>
+            <article v-for="(item,index) in currentItems" :key="item.id" class="itinerary-card" :id="'stop-'+item.id" :class="{highlight:activeStop===item.id}">
+              <span class="stop-number">{{Number(index)+1}}</span><div class="itinerary-content"><div class="itinerary-title"><span class="muted">{{findSpot(item.attractionId)?.category || '景点'}}</span><span class="muted">停留 {{item.durationMinutes}} 分钟</span></div><h3>{{findSpot(item.attractionId)?.name || item.attractionId}}</h3><p>{{findSpot(item.attractionId)?.description || '给这一站留一段充裕的时间。'}}</p><p class="schedule-line">参考访问 {{clock(schedule[Number(index)].start)}}—{{clock(schedule[Number(index)].end)}}<span v-if="schedule[Number(index)].wait"> · 等待 {{schedule[Number(index)].wait}} 分钟</span><strong v-if="schedule[Number(index)].closed"> · 超过参考闭馆时间</strong></p><div class="item-edit"><label>停留分钟<input type="number" min="1" max="720" step="1" :value="item.durationMinutes" @change="duration(item,$event)" :disabled="busy" :aria-label="'停留分钟'+findSpot(item.attractionId)?.name"></label><label>移至日期<select @change="transfer(Number(index),$event)" :disabled="busy" :aria-label="'移动日期'+findSpot(item.attractionId)?.name"><option value="">选择日期</option><option v-for="(day,dayIndex) in trip.days" :key="day.id" :value="dayIndex" :disabled="Number(dayIndex)===selected">第{{day.dayIndex}}天</option></select></label></div><div class="item-toolbar"><button @click="move(Number(index),-1)" :disabled="busy || index===0" :aria-label="'上移'+findSpot(item.attractionId)?.name">↑ 上移</button><button @click="move(Number(index),1)" :disabled="busy || index===currentItems.length-1" :aria-label="'下移'+findSpot(item.attractionId)?.name">↓ 下移</button><button @click="remove(Number(index))" :disabled="busy" class="danger">删除</button></div></div>
             </article>
           </div>
           <div v-else class="empty-state day-empty"><span class="empty-symbol">＋</span><h3>给今天选一个起点</h3><p>从左侧加入喜欢的景点，<br>再用上下移动调整访问顺序。</p></div>
@@ -164,14 +198,16 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
 
         <aside class="day-overview">
           <p class="eyebrow">当日概览</p><h2>第{{selected+1}}天</h2><div class="overview-stats"><div><strong>{{currentItems.length}}</strong><span>个景点</span></div><div><strong>{{dayMinutes}}</strong><span>分钟游览</span></div></div>
-          <div class="ticket-total"><span>门票参考小计</span><strong>¥{{money(ticketSubtotal)}}</strong></div><p class="overview-note">仅汇总当天已安排景点的参考门票。</p>
-          <div class="route-list"><h3>访问顺序</h3><ol v-if="currentItems.length"><li v-for="item in currentItems" :key="item.id">{{findSpot(item.attractionId)?.name || item.attractionId}}</li></ol><p v-else class="muted">加入景点后在这里查看。</p></div>
+          <div class="ticket-total"><span>门票参考小计</span><strong>¥{{money(ticketSubtotal)}}</strong></div><p class="overview-note">门票使用演示参考价；交通费未计入。</p>
+          <section class="expense-panel"><h3>其他费用</h3><label>费用名称<input v-model="expenseName" maxlength="50" :disabled="busy"></label><label>费用金额（元）<input v-model="expenseAmount" inputmode="decimal" :disabled="busy"></label><button class="button" @click="addExpense" :disabled="busy">添加费用</button><ul><li v-for="(expense,index) in trip.days[selected].expenses" :key="expense.id">{{expense.name}} ¥{{money(expense.amountCents)}} <button @click="deleteExpense(Number(index))" :disabled="busy" :aria-label="'删除费用'+expense.name">删除</button></li></ul><p>当日已知费用 ¥{{money(ticketSubtotal+expenseTotal)}}</p><p>全程已知费用 ¥{{money(tripTotal)}}</p><p>预算上限 ¥{{money(trip.budgetLimitCents)}}</p><p v-if="tripTotal>trip.budgetLimitCents" role="alert">超预算 ¥{{money(tripTotal-trip.budgetLimitCents)}}</p></section>
+          <div class="route-map"><h3>路线顺序示意</h3><p class="calculation-note">按访问顺序绘制，非地理地图，不代表距离。</p><svg v-if="currentItems.length" viewBox="0 0 180 180" role="img" aria-label="当天访问顺序连线"><polyline :points="currentItems.map((_,i)=>`${30+(i%2)*110},${20+i*140/Math.max(1,currentItems.length-1)}`).join(' ')" fill="none" stroke="#588d6b" stroke-width="2"/><g v-for="(item,index) in currentItems" :key="item.id"><circle :cx="30+(Number(index)%2)*110" :cy="20+Number(index)*140/Math.max(1,currentItems.length-1)" r="12" fill="#284e40"/><text :x="30+(Number(index)%2)*110" :y="25+Number(index)*140/Math.max(1,currentItems.length-1)" text-anchor="middle" fill="white" font-size="13">{{Number(index)+1}}</text></g></svg></div>
+          <div class="route-list"><h3>访问顺序</h3><ol v-if="currentItems.length"><li v-for="item in currentItems" :key="item.id"><button @click="focusStop(item.id)" :aria-pressed="activeStop===item.id">{{findSpot(item.attractionId)?.name || item.attractionId}}</button></li></ol><p v-else class="muted">加入景点后在这里查看。</p></div>
         </aside>
       </div>
     </section>
     <footer>拾途 · 旅行行程规划<span>合成景点与参考价格，照片为风景示意</span></footer>
   </main>
-  <dialog ref="dialog" class="detail-dialog"><template v-if="detail"><img :src="imageFor(detail)" :alt="detail.name+'风景示意'"><div class="detail-body"><div class="section-heading"><p class="eyebrow">{{detail.category || '景点详情'}}</p><form method="dialog"><button class="icon-button" aria-label="关闭详情">×</button></form></div><h2>{{detail.name}}</h2><p>{{detail.description || '景点参考资料。'}}</p><dl><div><dt>参考门票</dt><dd>{{detail.ticketCents===0?'免费':'¥'+money(detail.ticketCents)}}</dd></div><div><dt>建议停留</dt><dd>{{detail.defaultDurationMinutes || 60}} 分钟</dd></div><div v-if="detail.openMinutes!==undefined && detail.closeMinutes!==undefined"><dt>参考开放时间</dt><dd>{{clock(detail.openMinutes)}}–{{clock(detail.closeMinutes)}}</dd></div></dl><p class="muted">资料用于课程演示，图片为风景示意。</p></div></template></dialog>
+  <dialog ref="dialog" class="detail-dialog"><template v-if="detail"><img @error="imageFailed" :src="imageFor(detail)" :alt="detail.name+'风景示意'"><div class="detail-body"><div class="section-heading"><p class="eyebrow">{{detail.category || '景点详情'}}</p><form method="dialog"><button class="icon-button" aria-label="关闭详情">×</button></form></div><h2>{{detail.name}}</h2><p>{{detail.description || '景点参考资料。'}}</p><dl><div><dt>参考门票</dt><dd>{{detail.ticketCents===0?'免费':'¥'+money(detail.ticketCents)}}</dd></div><div><dt>建议停留</dt><dd>{{detail.defaultDurationMinutes || 60}} 分钟</dd></div><div v-if="detail.openMinutes!==undefined && detail.closeMinutes!==undefined"><dt>参考开放时间</dt><dd>{{clock(detail.openMinutes)}}–{{clock(detail.closeMinutes)}}</dd></div></dl><p class="muted">资料用于课程演示，图片为风景示意。</p></div></template></dialog>
 </div>
 </template>
 <style>
@@ -185,4 +221,5 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
 .item-edit{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}.item-edit label{display:flex;flex-direction:column;gap:6px;font-size:14px}.item-edit input,.item-edit select{width:130px;min-height:40px;border:1px solid var(--line);border-radius:6px;padding:8px;background:white;font:inherit}
 .item-toolbar{flex-wrap:wrap}.item-toolbar button,.compact,.filters button,.spot-actions .text-link,.back-link{font-size:14px;min-height:40px}.day-hours,.day-tabs span,.day-tabs small,.muted{font-size:12px}
 @media(max-width:700px){.hero{max-height:none;display:block}.hero-image{display:none}.hero-copy{padding:12px 0}.hero h1{font-size:30px}.item-toolbar button,.compact,.filters button,.spot-actions .text-link,.item-edit input,.item-edit select{min-height:44px}}
+.time-controls{display:flex;gap:12px;flex-wrap:wrap}.time-controls label,.expense-panel label{display:flex;flex-direction:column;gap:6px;font-size:14px}.time-controls input,.expense-panel input{min-height:44px;min-width:0;width:100%;padding:8px;border:1px solid var(--line);border-radius:5px}.expense-panel{margin-top:20px;display:grid;gap:12px;font-size:13px}.expense-panel ul{padding-left:16px;overflow-wrap:anywhere}.expense-panel button,.route-list button{min-height:44px}.route-list button{border:0;background:transparent;text-align:left;overflow-wrap:anywhere}.highlight .itinerary-content{outline:2px solid #588d6b}.calculation-note,.schedule-line{font-size:12px;color:#69796d;margin:12px 0}.schedule-line strong{color:#a34e35}.route-map{margin-top:24px}.route-map svg{width:100%;max-height:200px}.day-overview{min-width:0}
 </style>
