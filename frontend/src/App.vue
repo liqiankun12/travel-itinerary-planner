@@ -64,6 +64,8 @@ function back(){if(leaveAllowed()){requestSequence++;trip.value=null;dirty.value
 function unload(event:BeforeUnloadEvent){if(dirty.value || busy.value){event.preventDefault();event.returnValue=''}}
 window.addEventListener('beforeunload',unload)
 onBeforeUnmount(()=>window.removeEventListener('beforeunload',unload))
+const style=ref('nature'), scene=ref('lake'), dayCount=ref(3), budgetYuan=ref('1000')
+const sceneImages:Record<string,string>={lake:'/images/lake.jpg',forest:'/images/garden.jpg',city:'/images/street.jpg'}
 const name=ref('我的三日旅行'), start=ref('2026-12-01'), status=ref(''), busy=ref(false)
 async function api(path:string,options:any={}) {
  const response=await fetch('/api/v1'+path,{...options,headers:{'Content-Type':'application/json'}})
@@ -74,10 +76,11 @@ async function api(path:string,options:any={}) {
 async function refresh(){ trips.value=await api('/trips');spots.value=await api('/attractions') }
 async function create(){
  if(!leaveAllowed())return
+ if(!/^\d+(\.\d{1,2})?$/.test(budgetYuan.value)||Number(budgetYuan.value)>1000000){status.value='预算须为0至1000000元，最多两位小数';return}
  const sequence=++requestSequence
  busy.value=true
  try{
-  const data=await api('/trips',{method:'POST',body:JSON.stringify({name:name.value,startDate:start.value,dayCount:3,budgetLimitCents:100000})})
+  const data=await api('/trips',{method:'POST',body:JSON.stringify({name:name.value,startDate:start.value,dayCount:dayCount.value,budgetLimitCents:Math.round(Number(budgetYuan.value)*100)})})
   if(sequence!==requestSequence)return
   trip.value=data;selected.value=0;dirty.value=false;status.value='已创建'
   await refresh()
@@ -133,33 +136,35 @@ async function save(){
 onMounted(()=>refresh().catch((e)=>status.value=e.message))
 </script>
 <template>
-<div class="app-shell">
+<div class="app-shell" :class="{'style-ink':style==='ink'}">
   <header class="topbar">
     <button class="brand" @click="trip && back()" :disabled="busy" aria-label="返回旅行列表"><span class="brand-mark">行</span><strong>拾途</strong><span class="brand-caption">旅行行程规划</span></button>
     <span class="topbar-note">计划有序，旅行从容</span>
   </header>
   <main>
+    <section class="appearance-controls" aria-label="外观偏好"><label>界面风格<select v-model="style" aria-label="界面风格"><option value="nature">自然清新</option><option value="ink">都市简洁</option></select></label><label>风景场景<select v-model="scene" aria-label="风景场景"><option value="lake">湖泊</option><option value="forest">山林</option><option value="city">城市</option></select></label><span>风景为演示示意</span></section>
     <div v-if="status" class="notice" role="status" aria-live="polite">{{ status }}</div>
     <div v-else class="status-placeholder" role="status" aria-live="polite"></div>
 
     <section v-if="!trip" class="home">
       <div class="hero">
         <div class="hero-copy"><p class="eyebrow">从一个想去的地方开始</p><h1>把期待，<br>排进每一天。</h1><p class="hero-description">选好目的地，安排喜欢的风景。<br>你的下一段旅程，在这里慢慢成形。</p><a href="#new-trip" class="text-link">开始规划 <span>↗</span></a></div>
-        <div class="hero-image"><img @error="imageFailed" src="/images/lake.jpg" alt="湖泊与山间旅行风景示意"><span class="photo-caption">留一点时间，给沿途的风景</span></div>
+        <div class="hero-image"><img @error="imageFailed" :key="scene" :src="sceneImages[scene]" alt="所选场景旅行风景示意"><span class="photo-caption">留一点时间，给沿途的风景</span></div>
       </div>
       <section id="new-trip" class="create-panel">
         <div><p class="eyebrow">新的出发</p><h2>创建一份旅行</h2></div>
         <form class="create-form" @submit.prevent="create">
           <label>旅行名称<input v-model="name" maxlength="50" placeholder="例如，周末城市漫游" required :disabled="busy"></label>
           <label>出发日期<input v-model="start" type="date" required :disabled="busy"></label>
-          <button class="button primary" :disabled="busy">{{busy?'正在创建':'创建三日旅行'}} <span>↗</span></button>
+          <label>旅行天数<select aria-label="旅行天数" v-model="dayCount" :disabled="busy"><option v-for="n in [2,3,4,5]" :key="n" :value="n">{{n}}天</option></select></label><label>旅行预算（元）<input v-model="budgetYuan" inputmode="decimal" required :disabled="busy"></label>
+          <button class="button primary" :disabled="busy">{{busy?'正在创建':dayCount===3?'创建三日旅行':'创建'+dayCount+'日旅行'}} <span>↗</span></button>
         </form>
       </section>
       <section class="my-trips">
         <div class="section-heading"><div><p class="eyebrow">继续你的计划</p><h2>我的旅行</h2></div><span class="muted">{{trips.length}} 份行程</span></div>
         <div v-if="trips.length" class="trip-grid">
           <button v-for="t in trips" :key="t.id" class="trip-card" @click="open(t.id)" :disabled="busy">
-            <span class="trip-thumb"><img @error="imageFailed" src="/images/lake.jpg" alt="" loading="lazy"></span>
+            <span class="trip-thumb"><img @error="imageFailed" :key="scene" :src="sceneImages[scene]" alt="" loading="lazy"></span>
             <span class="trip-card-body"><span class="muted">{{t.startDate}} 出发 · {{t.dayCount}} 天</span><strong>{{t.name}}</strong><span class="trip-card-bottom">打开行程 <span>↗</span></span></span>
           </button>
         </div>
@@ -222,4 +227,5 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
 .item-toolbar{flex-wrap:wrap}.item-toolbar button,.compact,.filters button,.spot-actions .text-link,.back-link{font-size:14px;min-height:40px}.day-hours,.day-tabs span,.day-tabs small,.muted{font-size:12px}
 @media(max-width:700px){.hero{max-height:none;display:block}.hero-image{display:none}.hero-copy{padding:12px 0}.hero h1{font-size:30px}.item-toolbar button,.compact,.filters button,.spot-actions .text-link,.item-edit input,.item-edit select{min-height:44px}}
 .time-controls{display:flex;gap:12px;flex-wrap:wrap}.time-controls label,.expense-panel label{display:flex;flex-direction:column;gap:6px;font-size:14px}.time-controls input,.expense-panel input{min-height:44px;min-width:0;width:100%;padding:8px;border:1px solid var(--line);border-radius:5px}.expense-panel{margin-top:20px;display:grid;gap:12px;font-size:13px}.expense-panel ul{padding-left:16px;overflow-wrap:anywhere}.expense-panel button,.route-list button{min-height:44px}.route-list button{border:0;background:transparent;text-align:left;overflow-wrap:anywhere}.highlight .itinerary-content{outline:2px solid #588d6b}.calculation-note,.schedule-line{font-size:12px;color:#69796d;margin:12px 0}.schedule-line strong{color:#a34e35}.route-map{margin-top:24px}.route-map svg{width:100%;max-height:200px}.day-overview{min-width:0}
+.appearance-controls{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:12px 0;font-size:14px}.appearance-controls label{display:flex;align-items:center;gap:8px}.appearance-controls select,.create-form select{min-height:44px;padding:8px;border:1px solid #cbd5c8;border-radius:6px;background:white;font:inherit}.appearance-controls span{font-size:12px;color:#69796d}.create-form{flex-wrap:wrap}.create-form label{min-width:100px;flex:1}.create-form input{width:100%;min-width:0}.style-ink{--green:#294b70;--line:#d4dfeb;--muted:#596d83;background:#f1f5fa;color:#223a52}.style-ink .day-overview{background:#e5edf6}.style-ink .hero-image{border-radius:8px}.style-ink .create-panel{border-color:#b9cadf}
 </style>
