@@ -165,3 +165,13 @@ def save(id: int, body: SaveTrip):
         revision = current[0] + 1
         conn.execute("UPDATE trips SET data=?,revision=? WHERE id=?", (json.dumps(data),revision,id))
     return result("TRIP_SAVED", dict(data,id=str(id),revision=revision))
+
+@app.delete("/api/v1/trips/{id}")
+def delete_trip(id: int, baseRevision: int):
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row=conn.execute("SELECT revision FROM trips WHERE id=?",(id,)).fetchone()
+        if not row: raise HTTPException(404,"旅行不存在")
+        if row[0]!=baseRevision: raise HTTPException(409,"版本冲突，请重新打开旅行")
+        conn.execute("DELETE FROM trips WHERE id=?",(id,))
+    return result("TRIP_DELETED",{"id":str(id)})

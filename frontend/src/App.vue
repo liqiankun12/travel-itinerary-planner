@@ -118,6 +118,24 @@ function duration(item:ItineraryItem,event:Event){
  if(busy.value||!Number.isInteger(value)||value<1||value>720){input.value=String(item.durationMinutes);status.value='停留时间须为1至720的整数分钟';return}
  item.durationMinutes=value;dirty.value=true;status.value='未保存'
 }
+function resizeTrip(event:Event){
+ if(busy.value||!trip.value)return
+ const input=event.target as HTMLSelectElement,n=Number(input.value),t=trip.value
+ if(n<t.dayCount&&!window.confirm('缩短天数会删除末尾日期的景点和费用，确认？')){input.value=String(t.dayCount);return}
+ while(t.days.length<n){const i=t.days.length+1;t.days.push({id:crypto.randomUUID(),dayIndex:i,startMinutes:540,endMinutes:1260,items:[],expenses:[]})}
+ t.days.splice(n);t.dayCount=n;selected.value=Math.min(selected.value,n-1);dirty.value=true
+}
+function changeDate(event:Event){
+ if(busy.value||!trip.value)return
+ const input=event.target as HTMLInputElement
+ if(!input.value||!window.confirm('确认整体平移旅行日期？')){input.value=trip.value.startDate;return}
+ trip.value.startDate=input.value;dirty.value=true
+}
+async function deleteTrip(){
+ if(busy.value||!trip.value||!window.confirm('永久删除旅行及全部景点费用，确认？'))return
+ busy.value=true
+ try{await api('/trips/'+trip.value.id+'?baseRevision='+trip.value.revision,{method:'DELETE'});trip.value=null;dirty.value=false;await refresh();status.value='已删除'}catch(e:any){status.value=e.message}finally{busy.value=false}
+}
 async function save(){
  if(busy.value || !trip.value)return
  const sequence=++requestSequence
@@ -175,7 +193,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
     <section v-else class="editor">
       <button class="back-link" @click="back" :disabled="busy">← 返回列表</button>
       <div class="editor-heading"><div><p class="eyebrow">{{trip.startDate}} 出发 · {{trip.dayCount}} 天 · 已安排 {{totalItems}} 站</p><h1>{{trip.name}}</h1></div><div class="save-actions"><span class="save-state" :class="{unsaved:dirty}"><span></span>{{saveLabel}}</span><button class="button primary" @click="save" :disabled="busy">{{busy?'保存中':'保存旅行'}}</button></div></div>
-      <div class="workspace">
+      <section class="appearance-controls"><label>修改出发日期<input type="date" :value="trip.startDate" @change="changeDate" :disabled="busy"></label><label>调整旅行天数<select aria-label="调整旅行天数" :value="trip.dayCount" @change="resizeTrip" :disabled="busy"><option v-for="n in [2,3,4,5]" :key="n" :value="n">{{n}}天</option></select></label><button class="button" @click="deleteTrip" :disabled="busy">删除旅行</button></section><div class="workspace">
         <aside class="discovery">
           <div class="section-heading"><h2>发现景点</h2><span class="muted">{{filteredSpots.length}} 处</span></div>
           <label class="search-label"><span>搜索景点</span><input v-model="query" type="search" placeholder="想去哪里？" aria-label="搜索景点"></label>
