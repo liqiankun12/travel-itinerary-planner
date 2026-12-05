@@ -14,10 +14,16 @@ const dayMinutes=computed(()=>currentItems.value.reduce((n,item)=>n+item.duratio
 const ticketSubtotal=computed(()=>currentItems.value.reduce((n,item)=>n+(spots.value.find(s=>s.id===item.attractionId)?.ticketCents ?? 0),0))
 const expenseName=ref('餐饮'), expenseAmount=ref('0'), activeStop=ref('')
 const expenseTotal=computed(()=>trip.value?.days[selected.value]?.expenses.reduce((sum,e)=>sum+e.amountCents,0)??0)
-const tripTotal=computed(()=>trip.value?.days.reduce((sum,d)=>sum+d.expenses.reduce((n,e)=>n+e.amountCents,0)+d.items.reduce((n,i)=>n+(findSpot(i.attractionId)?.ticketCents??0),0),0)??0)
+const trafficPairs:Record<string,{minutes:number;cents:number}>={'spot-1|spot-2':{minutes:20,cents:200},'spot-1|spot-3':{minutes:15,cents:0},'spot-1|spot-4':{minutes:35,cents:400},'spot-2|spot-3':{minutes:10,cents:0},'spot-2|spot-4':{minutes:25,cents:200},'spot-3|spot-4':{minutes:30,cents:200}}
+function leg(a:string,b:string){return trafficPairs[[a,b].sort().join('|')]}
+function trafficCost(items:ItineraryItem[]){return items.reduce((sum,item,i)=>sum+(i?(leg(items[i-1].attractionId,item.attractionId)?.cents??0):0),0)}
+const trafficDay=computed(()=>trafficCost(currentItems.value))
+const trafficMissing=computed(()=>currentItems.value.some((item,i)=>i>0&&!leg(currentItems.value[i-1].attractionId,item.attractionId)))
+const tripTotal=computed(()=>trip.value?.days.reduce((sum,d)=>sum+trafficCost(d.items)+d.expenses.reduce((n,e)=>n+e.amountCents,0)+d.items.reduce((n,i)=>n+(findSpot(i.attractionId)?.ticketCents??0),0),0)??0)
 const schedule=computed(()=>{
  let cursor=trip.value?.days[selected.value]?.startMinutes??0
- return currentItems.value.map(item=>{
+ return currentItems.value.map((item,index)=>{
+  if(index)cursor+=leg(currentItems.value[index-1].attractionId,item.attractionId)?.minutes??0
   const spot=findSpot(item.attractionId), arrival=cursor, start=Math.max(arrival,spot?.openMinutes??0), end=start+item.durationMinutes
   cursor=end
   return {id:item.id,start,end,wait:start-arrival,closed:end>(spot?.closeMinutes??1440)}
@@ -64,8 +70,8 @@ function back(){if(leaveAllowed()){requestSequence++;trip.value=null;dirty.value
 function unload(event:BeforeUnloadEvent){if(dirty.value || busy.value){event.preventDefault();event.returnValue=''}}
 window.addEventListener('beforeunload',unload)
 onBeforeUnmount(()=>window.removeEventListener('beforeunload',unload))
-const style=ref('nature'), scene=ref('lake'), dayCount=ref(3), budgetYuan=ref('1000')
-const sceneImages:Record<string,string>={lake:'/images/lake.jpg',forest:'/images/garden.jpg',city:'/images/street.jpg'}
+const style=ref('nature'), scene=ref('lake'), season=ref('spring'), dayCount=ref(3), budgetYuan=ref('1000')
+const seasonImage=computed(()=>'/images/seasons/'+scene.value+'-'+season.value+'.jpg')
 const name=ref('我的三日旅行'), start=ref('2026-12-01'), status=ref(''), busy=ref(false)
 async function api(path:string,options:any={}) {
  const response=await fetch('/api/v1'+path,{...options,headers:{'Content-Type':'application/json'}})
@@ -160,14 +166,14 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
     <span class="topbar-note">计划有序，旅行从容</span>
   </header>
   <main>
-    <section class="appearance-controls" aria-label="外观偏好"><label>界面风格<select v-model="style" aria-label="界面风格"><option value="nature">自然清新</option><option value="ink">都市简洁</option></select></label><label>风景场景<select v-model="scene" aria-label="风景场景"><option value="lake">湖泊</option><option value="forest">山林</option><option value="city">城市</option></select></label><span>风景为演示示意</span></section>
+    <section class="appearance-controls" aria-label="外观偏好"><label>界面风格<select v-model="style" aria-label="界面风格"><option value="nature">自然清新</option><option value="ink">都市简洁</option></select></label><label>风景场景<select v-model="scene" aria-label="风景场景"><option value="lake">湖泊</option><option value="forest">山林</option><option value="city">城市</option></select></label><label>风景季节<select v-model="season" aria-label="风景季节"><option value="spring">春</option><option value="summer">夏</option><option value="autumn">秋</option><option value="winter">冬</option></select></label><span>风景为演示示意 · <a href="https://www.pexels.com/license/" target="_blank" rel="noopener">Pexels授权</a></span></section>
     <div v-if="status" class="notice" role="status" aria-live="polite">{{ status }}</div>
     <div v-else class="status-placeholder" role="status" aria-live="polite"></div>
 
     <section v-if="!trip" class="home">
       <div class="hero">
         <div class="hero-copy"><p class="eyebrow">从一个想去的地方开始</p><h1>把期待，<br>排进每一天。</h1><p class="hero-description">选好目的地，安排喜欢的风景。<br>你的下一段旅程，在这里慢慢成形。</p><a href="#new-trip" class="text-link">开始规划 <span>↗</span></a></div>
-        <div class="hero-image"><img @error="imageFailed" :key="scene" :src="sceneImages[scene]" alt="所选场景旅行风景示意"><span class="photo-caption">留一点时间，给沿途的风景</span></div>
+        <div class="hero-image"><img @error="imageFailed" :key="scene+season" :src="seasonImage" alt="所选场景旅行风景示意"><span class="photo-caption">留一点时间，给沿途的风景</span></div>
       </div>
       <section id="new-trip" class="create-panel">
         <div><p class="eyebrow">新的出发</p><h2>创建一份旅行</h2></div>
@@ -182,7 +188,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
         <div class="section-heading"><div><p class="eyebrow">继续你的计划</p><h2>我的旅行</h2></div><span class="muted">{{trips.length}} 份行程</span></div>
         <div v-if="trips.length" class="trip-grid">
           <button v-for="t in trips" :key="t.id" class="trip-card" @click="open(t.id)" :disabled="busy">
-            <span class="trip-thumb"><img @error="imageFailed" :key="scene" :src="sceneImages[scene]" alt="" loading="lazy"></span>
+            <span class="trip-thumb"><img @error="imageFailed" :key="scene+season" :src="seasonImage" alt="" loading="lazy"></span>
             <span class="trip-card-body"><span class="muted">{{t.startDate}} 出发 · {{t.dayCount}} 天</span><strong>{{t.name}}</strong><span class="trip-card-bottom">打开行程 <span>↗</span></span></span>
           </button>
         </div>
@@ -209,7 +215,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
           <nav class="day-tabs" aria-label="旅行日期"><button v-for="(day,index) in trip.days" :key="day.id" @click="selected=Number(index)" :class="{active:selected===Number(index)}" :aria-pressed="selected===Number(index)"><strong>第{{day.dayIndex}}天</strong><span>{{dayDate(Number(index))}}</span><small>{{day.items.length}} 站</small></button></nav>
           <div class="day-heading"><div><p class="eyebrow">{{dayDate(selected)}}</p><h2>今天，慢慢走。</h2></div><span class="day-hours">{{clock(trip.days[selected].startMinutes)}} — {{clock(trip.days[selected].endMinutes)}}</span></div>
           <div class="time-controls"><label>开始时间<input type="time" :value="clock(trip.days[selected].startMinutes)" @change="editTime('startMinutes',$event)" :disabled="busy"></label><label>结束时间<input type="time" :value="clock(trip.days[selected].endMinutes)" @change="editTime('endMinutes',$event)" :disabled="busy"></label></div>
-          <p class="calculation-note">时间检查不含交通耗时，交通数据尚未提供。</p><p v-if="overtime" role="alert">超出每日结束时间 {{overtime}} 分钟</p>
+          <p class="calculation-note">交通使用课程演示参考表，非实时路线；缺失路段未计入。</p><p v-if="overtime" role="alert">超出每日结束时间 {{overtime}} 分钟</p>
           <div v-if="currentItems.length" class="timeline">
             <article v-for="(item,index) in currentItems" :key="item.id" class="itinerary-card" :id="'stop-'+item.id" :class="{highlight:activeStop===item.id}">
               <span class="stop-number">{{Number(index)+1}}</span><div class="itinerary-content"><div class="itinerary-title"><span class="muted">{{findSpot(item.attractionId)?.category || '景点'}}</span><span class="muted">停留 {{item.durationMinutes}} 分钟</span></div><h3>{{findSpot(item.attractionId)?.name || item.attractionId}}</h3><p>{{findSpot(item.attractionId)?.description || '给这一站留一段充裕的时间。'}}</p><p class="schedule-line">参考访问 {{clock(schedule[Number(index)].start)}}—{{clock(schedule[Number(index)].end)}}<span v-if="schedule[Number(index)].wait"> · 等待 {{schedule[Number(index)].wait}} 分钟</span><strong v-if="schedule[Number(index)].closed"> · 超过参考闭馆时间</strong></p><div class="item-edit"><label>停留分钟<input type="number" min="1" max="720" step="1" :value="item.durationMinutes" @change="duration(item,$event)" :disabled="busy" :aria-label="'停留分钟'+findSpot(item.attractionId)?.name"></label><label>移至日期<select @change="transfer(Number(index),$event)" :disabled="busy" :aria-label="'移动日期'+findSpot(item.attractionId)?.name"><option value="">选择日期</option><option v-for="(day,dayIndex) in trip.days" :key="day.id" :value="dayIndex" :disabled="Number(dayIndex)===selected">第{{day.dayIndex}}天</option></select></label></div><div class="item-toolbar"><button @click="move(Number(index),-1)" :disabled="busy || index===0" :aria-label="'上移'+findSpot(item.attractionId)?.name">↑ 上移</button><button @click="move(Number(index),1)" :disabled="busy || index===currentItems.length-1" :aria-label="'下移'+findSpot(item.attractionId)?.name">↓ 下移</button><button @click="remove(Number(index))" :disabled="busy" class="danger">删除</button></div></div>
@@ -221,8 +227,8 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
 
         <aside class="day-overview">
           <p class="eyebrow">当日概览</p><h2>第{{selected+1}}天</h2><div class="overview-stats"><div><strong>{{currentItems.length}}</strong><span>个景点</span></div><div><strong>{{dayMinutes}}</strong><span>分钟游览</span></div></div>
-          <div class="ticket-total"><span>门票参考小计</span><strong>¥{{money(ticketSubtotal)}}</strong></div><p class="overview-note">门票使用演示参考价；交通费未计入。</p>
-          <section class="expense-panel"><h3>其他费用</h3><label>费用名称<input v-model="expenseName" maxlength="50" :disabled="busy"></label><label>费用金额（元）<input v-model="expenseAmount" inputmode="decimal" :disabled="busy"></label><button class="button" @click="addExpense" :disabled="busy">添加费用</button><ul><li v-for="(expense,index) in trip.days[selected].expenses" :key="expense.id">{{expense.name}} ¥{{money(expense.amountCents)}} <button @click="deleteExpense(Number(index))" :disabled="busy" :aria-label="'删除费用'+expense.name">删除</button></li></ul><p>当日已知费用 ¥{{money(ticketSubtotal+expenseTotal)}}</p><p>全程已知费用 ¥{{money(tripTotal)}}</p><p>预算上限 ¥{{money(trip.budgetLimitCents)}}</p><p v-if="tripTotal>trip.budgetLimitCents" role="alert">超预算 ¥{{money(tripTotal-trip.budgetLimitCents)}}</p></section>
+          <div class="ticket-total"><span>门票参考小计</span><strong>¥{{money(ticketSubtotal)}}</strong></div><p class="overview-note">门票和交通均为演示参考价，非实际报价。</p>
+          <section class="expense-panel"><h3>其他费用</h3><label>费用名称<input v-model="expenseName" maxlength="50" :disabled="busy"></label><label>费用金额（元）<input v-model="expenseAmount" inputmode="decimal" :disabled="busy"></label><button class="button" @click="addExpense" :disabled="busy">添加费用</button><ul><li v-for="(expense,index) in trip.days[selected].expenses" :key="expense.id">{{expense.name}} ¥{{money(expense.amountCents)}} <button @click="deleteExpense(Number(index))" :disabled="busy" :aria-label="'删除费用'+expense.name">删除</button></li></ul><p>当日交通参考 ¥{{money(trafficDay)}}</p><p v-if="trafficMissing" role="alert">部分交通数据缺失，总额和时间未包含缺失路段。</p><p>当日已知费用 ¥{{money(ticketSubtotal+expenseTotal+trafficDay)}}</p><p>全程已知费用 ¥{{money(tripTotal)}}</p><p>预算上限 ¥{{money(trip.budgetLimitCents)}}</p><p v-if="tripTotal>trip.budgetLimitCents" role="alert">超预算 ¥{{money(tripTotal-trip.budgetLimitCents)}}</p></section>
           <div class="route-map"><h3>路线顺序示意</h3><p class="calculation-note">按访问顺序绘制，非地理地图，不代表距离。</p><svg v-if="currentItems.length" viewBox="0 0 180 180" role="img" aria-label="当天访问顺序连线"><polyline :points="currentItems.map((_,i)=>`${30+(i%2)*110},${20+i*140/Math.max(1,currentItems.length-1)}`).join(' ')" fill="none" stroke="#588d6b" stroke-width="2"/><g v-for="(item,index) in currentItems" :key="item.id"><circle :cx="30+(Number(index)%2)*110" :cy="20+Number(index)*140/Math.max(1,currentItems.length-1)" r="12" fill="#284e40"/><text :x="30+(Number(index)%2)*110" :y="25+Number(index)*140/Math.max(1,currentItems.length-1)" text-anchor="middle" fill="white" font-size="13">{{Number(index)+1}}</text></g></svg></div>
           <div class="route-list"><h3>访问顺序</h3><ol v-if="currentItems.length"><li v-for="item in currentItems" :key="item.id"><button @click="focusStop(item.id)" :aria-pressed="activeStop===item.id">{{findSpot(item.attractionId)?.name || item.attractionId}}</button></li></ol><p v-else class="muted">加入景点后在这里查看。</p></div>
         </aside>

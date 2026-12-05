@@ -22,7 +22,7 @@ async function ready(url){for(let i=0;i<100;i++){try{if((await fetch(url)).ok)re
    const response=await route.fetch({url:'http://127.0.0.1:18000'+url.pathname+url.search});
    await route.fulfill({response});
   });
-  const imageRequests=[];await page.route('**/images/*.jpg',route=>{imageRequests.push(route.request().url());return route.abort()});
+  const imageRequests=[];await page.route('**/images/**',route=>{imageRequests.push(route.request().url());return route.abort()});
   await page.goto('http://127.0.0.1:18174');
   await page.locator('.hero-image img[data-fallback="true"]').waitFor();
   await page.getByLabel('旅行名称',{exact:true}).fill('周末湖畔漫游');
