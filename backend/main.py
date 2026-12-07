@@ -38,6 +38,20 @@ class CreateTrip(BaseModel):
 class Item(BaseModel):
     id: str = Field(min_length=1, max_length=100)
     attractionId: str = Field(min_length=1)
+    placeId: str | None = Field(default=None, min_length=1)
+    estimatedCostCents: int | None = Field(default=None, ge=0, le=100000000, strict=True)
+    costCategory: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def compatible_place(cls, value):
+        if isinstance(value, dict):
+            value = dict(value)
+            if value.get("placeId") and not value.get("attractionId"):
+                value["attractionId"] = value["placeId"]
+            if value.get("placeId") and value.get("attractionId") != value["placeId"]:
+                raise ValueError("地点标识不一致")
+        return value
     order: int = Field(ge=0, strict=True)
     durationMinutes: int = Field(ge=1, le=720, strict=True)
 
@@ -100,6 +114,29 @@ ATTRACTIONS = [
      "description":"在林荫与植物之间散步，适合慢节奏游览。建议选择白天前往。"},
 ]
 
+class Place(BaseModel):
+    id: str
+    name: str
+    type: str
+    subtype: str
+    tags: list[str]
+    description: str
+    openMinutes: int
+    closeMinutes: int
+    defaultDurationMinutes: int
+    estimatedCostCents: int
+    costCategory: str
+    sourceNote: str
+    image: str
+
+PLACES = [Place(id=a["id"],name=a["name"],type="attraction",subtype=a["category"],tags=[a["category"]],description=a["description"],openMinutes=a["openMinutes"],closeMinutes=a["closeMinutes"],defaultDurationMinutes=a["defaultDurationMinutes"],estimatedCostCents=a["ticketCents"],costCategory="ticket",sourceNote="课程预置演示资料，非实时商家数据",image=a["image"]).model_dump() for a in ATTRACTIONS]
+
+@app.get("/api/v1/places")
+def places(keyword: str = "", type: str = "", tag: str = ""):
+    if type and type not in {"attraction","food","leisure"}:
+        raise HTTPException(400,"地点类型无效")
+    return result("OK",[p for p in PLACES if keyword.strip().casefold() in p["name"].casefold() and (not type or p["type"]==type) and (not tag or tag in p["tags"])])
+
 @app.get("/api/v1/attractions")
 def attractions(keyword: str = "", category: str = ""):
     return result("OK", [spot for spot in ATTRACTIONS
@@ -146,7 +183,7 @@ def save(id: int, body: SaveTrip):
         for order, item in enumerate(day.items):
             if item.id in item_ids or item.attractionId in spots or item.order != order:
                 raise HTTPException(400, "重复条目或顺序错误")
-            if item.attractionId not in {f"spot-{i}" for i in range(1,5)}:
+            if item.attractionId not in {p["id"] for p in PLACES}:
                 raise HTTPException(400, "景点不存在")
             item_ids.add(item.id)
             spots.add(item.attractionId)
@@ -162,6 +199,16 @@ def save(id: int, body: SaveTrip):
             raise HTTPException(404, "旅行不存在")
         if current[0] != body.baseRevision:
             raise HTTPException(409, "版本冲突，请重新打开旅行")
+        stored = json.loads(conn.execute("SELECT data FROM trips WHERE id=?",(id,)).fetchone()[0])
+        previous = {i["id"]: i for d in stored["days"] for i in d["items"]}
+        for day in data["days"]:
+            for item in day["items"]:
+                place = next(p for p in PLACES if p["id"] == item["attractionId"])
+                old = previous.get(item["id"], {})
+                same = old.get("attractionId") == item["attractionId"]
+                item["placeId"] = item["attractionId"]
+                item["estimatedCostCents"] = old.get("estimatedCostCents",place["estimatedCostCents"]) if same else place["estimatedCostCents"]
+                item["costCategory"] = old.get("costCategory",place["costCategory"]) if same else place["costCategory"]
         revision = current[0] + 1
         conn.execute("UPDATE trips SET data=?,revision=? WHERE id=?", (json.dumps(data),revision,id))
     return result("TRIP_SAVED", dict(data,id=str(id),revision=revision))
