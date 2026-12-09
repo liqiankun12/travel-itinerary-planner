@@ -131,6 +131,8 @@ class Place(BaseModel):
 
 PLACES = [Place(id=a["id"],name=a["name"],type="attraction",subtype=a["category"],tags=[a["category"]],description=a["description"],openMinutes=a["openMinutes"],closeMinutes=a["closeMinutes"],defaultDurationMinutes=a["defaultDurationMinutes"],estimatedCostCents=a["ticketCents"],costCategory="ticket",sourceNote="课程预置演示资料，非实时商家数据",image=a["image"]).model_dump() for a in ATTRACTIONS]
 
+PLACES.extend(Place(**p).model_dump() for p in json.loads((Path(__file__).resolve().parents[1]/"data/places-extension.json").read_text(encoding="utf-8")))
+
 @app.get("/api/v1/places")
 def places(keyword: str = "", type: str = "", tag: str = ""):
     if type and type not in {"attraction","food","leisure"}:

@@ -1,0 +1,268 @@
+[
+  {
+    "id": "spot-5",
+    "name": "河岸步道",
+    "type": "attraction",
+    "subtype": "自然风光",
+    "tags": [
+      "自然风光",
+      "单人",
+      "演示"
+    ],
+    "description": "河岸步道为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 90,
+    "estimatedCostCents": 0,
+    "costCategory": "ticket",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "spot-6",
+    "name": "城市展览馆",
+    "type": "attraction",
+    "subtype": "文化艺术",
+    "tags": [
+      "文化艺术",
+      "单人",
+      "演示"
+    ],
+    "description": "城市展览馆为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 90,
+    "estimatedCostCents": 1500,
+    "costCategory": "ticket",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "food-1",
+    "name": "巷口早餐铺",
+    "type": "food",
+    "subtype": "早餐",
+    "tags": [
+      "早餐",
+      "单人",
+      "演示"
+    ],
+    "description": "巷口早餐铺为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 420,
+    "closeMinutes": 660,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 1500,
+    "costCategory": "food",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "food-2",
+    "name": "津味面馆",
+    "type": "food",
+    "subtype": "面食",
+    "tags": [
+      "面食",
+      "单人",
+      "演示"
+    ],
+    "description": "津味面馆为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 2800,
+    "costCategory": "food",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "food-3",
+    "name": "河畔家常菜",
+    "type": "food",
+    "subtype": "正餐",
+    "tags": [
+      "正餐",
+      "单人",
+      "演示"
+    ],
+    "description": "河畔家常菜为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 5500,
+    "costCategory": "food",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "food-4",
+    "name": "街角小吃店",
+    "type": "food",
+    "subtype": "小吃",
+    "tags": [
+      "小吃",
+      "单人",
+      "演示"
+    ],
+    "description": "街角小吃店为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 2000,
+    "costCategory": "food",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "food-5",
+    "name": "蒸点食堂",
+    "type": "food",
+    "subtype": "点心",
+    "tags": [
+      "点心",
+      "单人",
+      "演示"
+    ],
+    "description": "蒸点食堂为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 2500,
+    "costCategory": "food",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "food-6",
+    "name": "晚风简餐",
+    "type": "food",
+    "subtype": "简餐",
+    "tags": [
+      "简餐",
+      "单人",
+      "演示"
+    ],
+    "description": "晚风简餐为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 3800,
+    "costCategory": "food",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "leisure-1",
+    "name": "慢读书店",
+    "type": "leisure",
+    "subtype": "书店",
+    "tags": [
+      "书店",
+      "单人",
+      "演示"
+    ],
+    "description": "慢读书店为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 0,
+    "costCategory": "leisure",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "leisure-2",
+    "name": "午后咖啡馆",
+    "type": "leisure",
+    "subtype": "咖啡",
+    "tags": [
+      "咖啡",
+      "单人",
+      "演示"
+    ],
+    "description": "午后咖啡馆为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 3200,
+    "costCategory": "leisure",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "leisure-3",
+    "name": "社区休憩园",
+    "type": "leisure",
+    "subtype": "公园",
+    "tags": [
+      "公园",
+      "单人",
+      "演示"
+    ],
+    "description": "社区休憩园为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 0,
+    "costCategory": "leisure",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "leisure-4",
+    "name": "手作体验屋",
+    "type": "leisure",
+    "subtype": "手作",
+    "tags": [
+      "手作",
+      "单人",
+      "演示"
+    ],
+    "description": "手作体验屋为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 6800,
+    "costCategory": "leisure",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "leisure-5",
+    "name": "桌游活动室",
+    "type": "leisure",
+    "subtype": "桌游",
+    "tags": [
+      "桌游",
+      "单人",
+      "演示"
+    ],
+    "description": "桌游活动室为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 4500,
+    "costCategory": "leisure",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  },
+  {
+    "id": "leisure-6",
+    "name": "河畔茶室",
+    "type": "leisure",
+    "subtype": "茶室",
+    "tags": [
+      "茶室",
+      "单人",
+      "演示"
+    ],
+    "description": "河畔茶室为课程演示地点，费用和开放时间用于规划验证，不对应真实商家承诺。",
+    "openMinutes": 540,
+    "closeMinutes": 1260,
+    "defaultDurationMinutes": 60,
+    "estimatedCostCents": 3500,
+    "costCategory": "leisure",
+    "sourceNote": "项目组设计的合成演示资料；非真实商家、非实时价格",
+    "image": ""
+  }
+]

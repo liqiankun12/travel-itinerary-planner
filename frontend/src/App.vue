@@ -3,11 +3,12 @@ import { ref,computed,onMounted,onBeforeUnmount } from 'vue'
 interface ItineraryItem { id:string; attractionId:string; order:number; durationMinutes:number }
 interface DayPlan { id:string; dayIndex:number; startMinutes:number; endMinutes:number; items:ItineraryItem[]; expenses:{id:string;name:string;amountCents:number}[] }
 interface Trip { id:string; name:string; startDate:string; dayCount:number; budgetLimitCents:number; revision:number; days:DayPlan[] }
-interface Spot { id:string; name:string; ticketCents:number; defaultDurationMinutes?:number; category?:string; image?:string; description?:string; openMinutes?:number; closeMinutes?:number }
+interface Spot { type?:string; sourceNote?:string; id:string; name:string; ticketCents:number; defaultDurationMinutes?:number; category?:string; image?:string; description?:string; openMinutes?:number; closeMinutes?:number }
 const trips=ref<Trip[]>([]), spots=ref<Spot[]>([]), trip=ref<Trip|null>(null), selected=ref(0)
+const placeType=ref('all')
 const query=ref(''), category=ref('全部'), detail=ref<Spot|null>(null), dialog=ref<HTMLDialogElement|null>(null)
 const categories=computed(()=>['全部',...new Set(spots.value.map(s=>s.category).filter((c):c is string=>Boolean(c)))])
-const filteredSpots=computed(()=>spots.value.filter(s=>s.name.includes(query.value.trim()) && (category.value==='全部'||s.category===category.value)))
+const filteredSpots=computed(()=>spots.value.filter(s=>(placeType.value==='all'||s.type===placeType.value)&&s.name.includes(query.value.trim()) && (category.value==='全部'||s.category===category.value)))
 const currentItems=computed(()=>trip.value?.days[selected.value]?.items ?? [])
 const totalItems=computed(()=>trip.value?.days.reduce((n,d)=>n+d.items.length,0) ?? 0)
 const dayMinutes=computed(()=>currentItems.value.reduce((n,item)=>n+item.durationMinutes,0))
@@ -79,7 +80,7 @@ async function api(path:string,options:any={}) {
  if(!response.ok) throw new Error(body.message || (typeof body.detail==='string'?body.detail:'请求失败，请检查输入'))
  return body.data
 }
-async function refresh(){ trips.value=await api('/trips');spots.value=await api('/attractions') }
+async function refresh(){ trips.value=await api('/trips');spots.value=(await api('/places')).map((p:any)=>({...p,ticketCents:p.estimatedCostCents,category:p.subtype})) }
 async function create(){
  if(!leaveAllowed())return
  if(!/^\d+(\.\d{1,2})?$/.test(budgetYuan.value)||Number(budgetYuan.value)>1000000){status.value='预算须为0至1000000元，最多两位小数';return}
@@ -201,8 +202,8 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
       <div class="editor-heading"><div><p class="eyebrow">{{trip.startDate}} 出发 · {{trip.dayCount}} 天 · 已安排 {{totalItems}} 站</p><h1>{{trip.name}}</h1></div><div class="save-actions"><span class="save-state" :class="{unsaved:dirty}"><span></span>{{saveLabel}}</span><button class="button primary" @click="save" :disabled="busy">{{busy?'保存中':'保存旅行'}}</button></div></div>
       <section class="appearance-controls"><label>修改出发日期<input type="date" :value="trip.startDate" @change="changeDate" :disabled="busy"></label><label>调整旅行天数<select aria-label="调整旅行天数" :value="trip.dayCount" @change="resizeTrip" :disabled="busy"><option v-for="n in [2,3,4,5]" :key="n" :value="n">{{n}}天</option></select></label><button class="button" @click="deleteTrip" :disabled="busy">删除旅行</button></section><div class="workspace">
         <aside class="discovery">
-          <div class="section-heading"><h2>发现景点</h2><span class="muted">{{filteredSpots.length}} 处</span></div>
-          <label class="search-label"><span>搜索景点</span><input v-model="query" type="search" placeholder="想去哪里？" aria-label="搜索景点"></label>
+          <div class="section-heading"><h2>发现地点</h2><span class="muted">{{filteredSpots.length}} 处</span></div>
+          <label>地点类型<select v-model="placeType" aria-label="地点类型"><option value="all">全部地点</option><option value="attraction">景点</option><option value="food">美食</option><option value="leisure">休闲娱乐</option></select></label><label class="search-label"><span>搜索景点</span><input v-model="query" type="search" placeholder="想去哪里？" aria-label="搜索景点"></label>
           <div class="filters" aria-label="景点分类"><button v-for="c in categories" :key="c" @click="category=c" :class="{active:category===c}" :aria-pressed="category===c">{{c}}</button></div>
           <article v-for="spot in filteredSpots" :key="spot.id" class="spot-card">
             <button class="spot-image" @click="showDetails(spot)" :aria-label="'查看'+spot.name+'详情'"><img @error="imageFailed" :src="imageFor(spot)" :alt="spot.name+'风景示意'" loading="lazy"><span>{{spot.category || '景点'}}</span></button>
@@ -227,7 +228,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
 
         <aside class="day-overview">
           <p class="eyebrow">当日概览</p><h2>第{{selected+1}}天</h2><div class="overview-stats"><div><strong>{{currentItems.length}}</strong><span>个景点</span></div><div><strong>{{dayMinutes}}</strong><span>分钟游览</span></div></div>
-          <div class="ticket-total"><span>门票参考小计</span><strong>¥{{money(ticketSubtotal)}}</strong></div><p class="overview-note">门票和交通均为演示参考价，非实际报价。</p>
+          <div class="ticket-total"><span>地点参考小计</span><strong>¥{{money(ticketSubtotal)}}</strong></div><p class="overview-note">地点消费和交通均为演示参考价，非实际报价。</p>
           <section class="expense-panel"><h3>其他费用</h3><label>费用名称<input v-model="expenseName" maxlength="50" :disabled="busy"></label><label>费用金额（元）<input v-model="expenseAmount" inputmode="decimal" :disabled="busy"></label><button class="button" @click="addExpense" :disabled="busy">添加费用</button><ul><li v-for="(expense,index) in trip.days[selected].expenses" :key="expense.id">{{expense.name}} ¥{{money(expense.amountCents)}} <button @click="deleteExpense(Number(index))" :disabled="busy" :aria-label="'删除费用'+expense.name">删除</button></li></ul><p>当日交通参考 ¥{{money(trafficDay)}}</p><p v-if="trafficMissing" role="alert">部分交通数据缺失，总额和时间未包含缺失路段。</p><p>当日已知费用 ¥{{money(ticketSubtotal+expenseTotal+trafficDay)}}</p><p>全程已知费用 ¥{{money(tripTotal)}}</p><p>预算上限 ¥{{money(trip.budgetLimitCents)}}</p><p v-if="tripTotal>trip.budgetLimitCents" role="alert">超预算 ¥{{money(tripTotal-trip.budgetLimitCents)}}</p></section>
           <div class="route-map"><h3>路线顺序示意</h3><p class="calculation-note">按访问顺序绘制，非地理地图，不代表距离。</p><svg v-if="currentItems.length" viewBox="0 0 180 180" role="img" aria-label="当天访问顺序连线"><polyline :points="currentItems.map((_,i)=>`${30+(i%2)*110},${20+i*140/Math.max(1,currentItems.length-1)}`).join(' ')" fill="none" stroke="#588d6b" stroke-width="2"/><g v-for="(item,index) in currentItems" :key="item.id"><circle :cx="30+(Number(index)%2)*110" :cy="20+Number(index)*140/Math.max(1,currentItems.length-1)" r="12" fill="#284e40"/><text :x="30+(Number(index)%2)*110" :y="25+Number(index)*140/Math.max(1,currentItems.length-1)" text-anchor="middle" fill="white" font-size="13">{{Number(index)+1}}</text></g></svg></div>
           <div class="route-list"><h3>访问顺序</h3><ol v-if="currentItems.length"><li v-for="item in currentItems" :key="item.id"><button @click="focusStop(item.id)" :aria-pressed="activeStop===item.id">{{findSpot(item.attractionId)?.name || item.attractionId}}</button></li></ol><p v-else class="muted">加入景点后在这里查看。</p></div>
@@ -236,7 +237,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
     </section>
     <footer>拾途 · 旅行行程规划<span>合成景点与参考价格，照片为风景示意</span></footer>
   </main>
-  <dialog ref="dialog" class="detail-dialog"><template v-if="detail"><img @error="imageFailed" :src="imageFor(detail)" :alt="detail.name+'风景示意'"><div class="detail-body"><div class="section-heading"><p class="eyebrow">{{detail.category || '景点详情'}}</p><form method="dialog"><button class="icon-button" aria-label="关闭详情">×</button></form></div><h2>{{detail.name}}</h2><p>{{detail.description || '景点参考资料。'}}</p><dl><div><dt>参考门票</dt><dd>{{detail.ticketCents===0?'免费':'¥'+money(detail.ticketCents)}}</dd></div><div><dt>建议停留</dt><dd>{{detail.defaultDurationMinutes || 60}} 分钟</dd></div><div v-if="detail.openMinutes!==undefined && detail.closeMinutes!==undefined"><dt>参考开放时间</dt><dd>{{clock(detail.openMinutes)}}–{{clock(detail.closeMinutes)}}</dd></div></dl><p class="muted">资料用于课程演示，图片为风景示意。</p></div></template></dialog>
+  <dialog ref="dialog" class="detail-dialog"><template v-if="detail"><img @error="imageFailed" :src="imageFor(detail)" :alt="detail.name+'风景示意'"><div class="detail-body"><div class="section-heading"><p class="eyebrow">{{detail.category || '景点详情'}}</p><form method="dialog"><button class="icon-button" aria-label="关闭详情">×</button></form></div><h2>{{detail.name}}</h2><p>{{detail.description || '景点参考资料。'}}</p><dl><div><dt>单人参考消费</dt><dd>{{detail.ticketCents===0?'免费':'¥'+money(detail.ticketCents)}}</dd></div><div><dt>建议停留</dt><dd>{{detail.defaultDurationMinutes || 60}} 分钟</dd></div><div v-if="detail.openMinutes!==undefined && detail.closeMinutes!==undefined"><dt>参考开放时间</dt><dd>{{clock(detail.openMinutes)}}–{{clock(detail.closeMinutes)}}</dd></div></dl><p class="muted">{{detail.sourceNote}}。图片为通用风景占位，不代表商家实拍。</p></div></template></dialog>
 </div>
 </template>
 <style>

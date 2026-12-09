@@ -56,8 +56,8 @@ with tempfile.TemporaryDirectory() as folder:
  assert status==200 and saved['code']=='TRIP_SAVED'
  assert saved['data']['days'][0]['expenses'][0]['amountCents']==2300
 
- assert len(req('/places')[1]['data'])==4
- assert req('/places?type=food')[1]['data']==[]
+ assert len(req('/places')[1]['data'])==18
+ assert len(req('/places?type=food')[1]['data'])==6
  assert req('/places?type=invalid')[0]==400
  assert len(req('/places?keyword=%E5%8D%9A%E7%89%A9')[1]['data'])==1
  current=req('/trips/'+trip['id'])[1]['data'];current['baseRevision']=current['revision']
