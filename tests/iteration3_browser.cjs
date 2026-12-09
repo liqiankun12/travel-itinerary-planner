@@ -69,7 +69,7 @@ async function ready(url){for(let i=0;i<100;i++){try{if((await fetch(url)).ok)re
   await page.locator('.day-tabs button').nth(0).click();
   await page.locator('.spot-card').filter({has:page.getByRole('heading',{name:'湖畔公园',exact:true})}).getByRole('button',{name:'加入当天',exact:false}).click();
   await page.getByLabel('移动日期湖畔公园',{exact:true}).selectOption('1');
-  await page.getByRole('status').filter({hasText:'目标日期已有该景点，未移动'}).waitFor();
+  await page.getByRole('status').filter({hasText:'目标日期已有该地点，未移动'}).waitFor();
   assert.equal(await page.locator('.itinerary-card').count(),2);
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:path.join(shots,'mobile.png'),fullPage:true});

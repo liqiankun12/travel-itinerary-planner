@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref,computed,onMounted,onBeforeUnmount } from 'vue'
-interface ItineraryItem { id:string; attractionId:string; order:number; durationMinutes:number }
+interface ItineraryItem { placeId?:string; estimatedCostCents?:number; costCategory?:string; id:string; attractionId:string; order:number; durationMinutes:number }
 interface DayPlan { id:string; dayIndex:number; startMinutes:number; endMinutes:number; items:ItineraryItem[]; expenses:{id:string;name:string;amountCents:number}[] }
 interface Trip { id:string; name:string; startDate:string; dayCount:number; budgetLimitCents:number; revision:number; days:DayPlan[] }
 interface Spot { type?:string; sourceNote?:string; id:string; name:string; ticketCents:number; defaultDurationMinutes?:number; category?:string; image?:string; description?:string; openMinutes?:number; closeMinutes?:number }
@@ -12,7 +12,7 @@ const filteredSpots=computed(()=>spots.value.filter(s=>(placeType.value==='all'|
 const currentItems=computed(()=>trip.value?.days[selected.value]?.items ?? [])
 const totalItems=computed(()=>trip.value?.days.reduce((n,d)=>n+d.items.length,0) ?? 0)
 const dayMinutes=computed(()=>currentItems.value.reduce((n,item)=>n+item.durationMinutes,0))
-const ticketSubtotal=computed(()=>currentItems.value.reduce((n,item)=>n+(spots.value.find(s=>s.id===item.attractionId)?.ticketCents ?? 0),0))
+const ticketSubtotal=computed(()=>currentItems.value.reduce((n,item)=>n+itemCost(item),0))
 const expenseName=ref('餐饮'), expenseAmount=ref('0'), activeStop=ref('')
 const expenseTotal=computed(()=>trip.value?.days[selected.value]?.expenses.reduce((sum,e)=>sum+e.amountCents,0)??0)
 const trafficPairs:Record<string,{minutes:number;cents:number}>={'spot-1|spot-2':{minutes:20,cents:200},'spot-1|spot-3':{minutes:15,cents:0},'spot-1|spot-4':{minutes:35,cents:400},'spot-2|spot-3':{minutes:10,cents:0},'spot-2|spot-4':{minutes:25,cents:200},'spot-3|spot-4':{minutes:30,cents:200}}
@@ -20,7 +20,7 @@ function leg(a:string,b:string){return trafficPairs[[a,b].sort().join('|')]}
 function trafficCost(items:ItineraryItem[]){return items.reduce((sum,item,i)=>sum+(i?(leg(items[i-1].attractionId,item.attractionId)?.cents??0):0),0)}
 const trafficDay=computed(()=>trafficCost(currentItems.value))
 const trafficMissing=computed(()=>currentItems.value.some((item,i)=>i>0&&!leg(currentItems.value[i-1].attractionId,item.attractionId)))
-const tripTotal=computed(()=>trip.value?.days.reduce((sum,d)=>sum+trafficCost(d.items)+d.expenses.reduce((n,e)=>n+e.amountCents,0)+d.items.reduce((n,i)=>n+(findSpot(i.attractionId)?.ticketCents??0),0),0)??0)
+const tripTotal=computed(()=>trip.value?.days.reduce((sum,d)=>sum+trafficCost(d.items)+d.expenses.reduce((n,e)=>n+e.amountCents,0)+d.items.reduce((n,i)=>n+itemCost(i),0),0)??0)
 const schedule=computed(()=>{
  let cursor=trip.value?.days[selected.value]?.startMinutes??0
  return currentItems.value.map((item,index)=>{
@@ -46,6 +46,7 @@ function addExpense(){
 function deleteExpense(index:number){if(busy.value||!trip.value)return;trip.value.days[selected.value].expenses.splice(index,1);dirty.value=true;status.value='未保存'}
 function focusStop(id:string){activeStop.value=id;document.getElementById('stop-'+id)?.scrollIntoView({block:'nearest',behavior:'smooth'})}
 const saveLabel=computed(()=>busy.value?'正在处理':dirty.value?'有未保存修改':'已同步')
+function itemCost(item:ItineraryItem){return item.estimatedCostCents??findSpot(item.attractionId)?.ticketCents??0}
 function money(cents:number){return (cents/100).toFixed(2)}
 function clock(minutes:number){return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0')}
 function dayDate(index:number){
@@ -105,7 +106,7 @@ async function open(id:string){
  }catch(e:any){if(sequence===requestSequence)status.value=e.message}
  finally{if(sequence===requestSequence)busy.value=false}
 }
-function add(spot:Spot){if(busy.value)return;const items=trip.value.days[selected.value].items;if(items.some((i:ItineraryItem)=>i.attractionId===spot.id)){status.value='当天已有该景点';return}items.push({id:crypto.randomUUID(),attractionId:spot.id,order:items.length,durationMinutes:spot.defaultDurationMinutes ?? 60});dirty.value=true;status.value='未保存'}
+function add(spot:Spot){if(busy.value)return;const items=trip.value.days[selected.value].items;if(items.some((i:ItineraryItem)=>i.attractionId===spot.id)){status.value='当天已有该地点';return}items.push({id:crypto.randomUUID(),attractionId:spot.id,placeId:spot.id,order:items.length,durationMinutes:spot.defaultDurationMinutes ?? 60,estimatedCostCents:spot.ticketCents,costCategory:spot.type==='food'?'food':spot.type==='leisure'?'leisure':'ticket'});dirty.value=true;status.value='未保存'}
 function move(index:number,delta:number){if(busy.value)return;const items=trip.value.days[selected.value].items;const target=index+delta;if(target<0||target>=items.length)return;[items[index],items[target]]=[items[target],items[index]];items.forEach((i:ItineraryItem,n:number)=>i.order=n);dirty.value=true;status.value='未保存'}
 function remove(index:number){if(busy.value)return;const items=trip.value.days[selected.value].items;items.splice(index,1);items.forEach((i:ItineraryItem,n:number)=>i.order=n);dirty.value=true;status.value='未保存'}
 function transfer(index:number,event:Event){
@@ -114,7 +115,7 @@ function transfer(index:number,event:Event){
  if(busy.value||!trip.value||!Number.isInteger(target)||target===selected.value)return
  const source=trip.value.days[selected.value], destination=trip.value.days[target], item=source.items[index]
  if(!destination||!item)return
- if(destination.items.some(i=>i.attractionId===item.attractionId)){status.value='目标日期已有该景点，未移动';return}
+ if(destination.items.some(i=>i.attractionId===item.attractionId)){status.value='目标日期已有该地点，未移动';return}
  if(destination.items.length>=20){status.value='目标日期最多安排20个景点';return}
  source.items.splice(index,1);destination.items.push(item)
  source.items.forEach((i,n)=>i.order=n);destination.items.forEach((i,n)=>i.order=n)
