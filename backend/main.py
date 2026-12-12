@@ -224,3 +224,18 @@ def delete_trip(id: int, baseRevision: int):
         if row[0]!=baseRevision: raise HTTPException(409,"版本冲突，请重新打开旅行")
         conn.execute("DELETE FROM trips WHERE id=?",(id,))
     return result("TRIP_DELETED",{"id":str(id)})
+
+@app.get("/api/v1/recommendations")
+def recommendations(type: str = "", tags: str = "", startMinutes: int = 540, availableMinutes: int = 180, maxCostCents: int = 100000000):
+    if type not in {"","attraction","food","leisure"} or not 0<=startMinutes<1440 or not 1<=availableMinutes<=1440 or not 0<=maxCostCents<=100000000 or len(tags)>200:
+        raise HTTPException(400,"推荐条件无效")
+    wanted={tag.strip() for tag in tags.split(",") if tag.strip()}
+    output=[]
+    for place in PLACES:
+        begin=max(startMinutes,place["openMinutes"])
+        if (type and place["type"]!=type) or place["estimatedCostCents"]>maxCostCents or begin+place["defaultDurationMinutes"]>min(place["closeMinutes"],startMinutes+availableMinutes):
+            continue
+        matched=sorted(wanted.intersection(place["tags"]))
+        output.append(dict(place,matchedTags=matched,matchCount=len(matched),reason="标签匹配："+("、".join(matched) if matched else "无偏好标签命中")+"；参考费用和开放时段满足条件"))
+    output.sort(key=lambda p:(-p["matchCount"],p["estimatedCostCents"],p["id"]))
+    return result("OK",output)
