@@ -41,6 +41,15 @@ class Item(BaseModel):
     placeId: str | None = Field(default=None, min_length=1)
     estimatedCostCents: int | None = Field(default=None, ge=0, le=100000000, strict=True)
     costCategory: str | None = None
+    visited: bool = Field(default=False, strict=True)
+    rating: int | None = Field(default=None, ge=1, le=5, strict=True)
+    note: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def check_visit(self):
+        if not self.visited and (self.rating is not None or self.note):
+            raise ValueError("未到访条目不能填写心得评分")
+        return self
 
     @model_validator(mode="before")
     @classmethod
