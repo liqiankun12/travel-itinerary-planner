@@ -28,6 +28,17 @@ function trafficCost(items:ItineraryItem[]){return items.reduce((sum,item,i)=>su
 const trafficDay=computed(()=>trafficCost(currentItems.value))
 const trafficMissing=computed(()=>currentItems.value.some((item,i)=>i>0&&!leg(currentItems.value[i-1].attractionId,item.attractionId)))
 const tripTotal=computed(()=>trip.value?.days.reduce((sum,d)=>sum+trafficCost(d.items)+d.expenses.reduce((n,e)=>n+e.amountCents,0)+d.items.reduce((n,i)=>n+itemCost(i),0),0)??0)
+const budgetLabels:Record<string,string>={ticket:'门票',food:'餐饮',leisure:'休闲',transport:'交通',other:'其他'}
+function classified(days:DayPlan[]){
+ const totals:Record<string,number>={ticket:0,food:0,leisure:0,transport:0,other:0}
+ for(const day of days){
+  for(const item of day.items){const spot=findSpot(item.attractionId),category=item.costCategory??(spot?.type==='food'?'food':spot?.type==='leisure'?'leisure':'ticket');totals[category in totals?category:'other']+=itemCost(item)}
+  totals.transport+=trafficCost(day.items);totals.other+=day.expenses.reduce((n,e)=>n+e.amountCents,0)
+ }
+ return totals
+}
+const dayBudget=computed(()=>classified(trip.value?[trip.value.days[selected.value]]:[]))
+const fullBudget=computed(()=>classified(trip.value?.days??[]))
 const schedule=computed(()=>{
  let cursor=trip.value?.days[selected.value]?.startMinutes??0
  return currentItems.value.map((item,index)=>{
@@ -48,6 +59,9 @@ function addExpense(){
  if(busy.value||!trip.value)return
  const text=expenseAmount.value.trim(),value=Math.round(Number(text)*100),label=expenseName.value.trim()
  if(!label||label.length>50||!/^\d+(\.\d{1,2})?$/.test(text)||!Number.isSafeInteger(value)||value>100000000){status.value='费用名称须为1至50字，金额须为非负且最多两位小数';return}
+ const items=trip.value.days[selected.value].items
+ const duplicate=items.some(item=>{const spot=findSpot(item.attractionId);return Boolean(spot&&(label.includes(spot.name)||spot.name.includes(label)||(spot.type==='food'&&/餐|饭|面食|小吃/.test(label))||(spot.type==='leisure'&&/休闲|娱乐|咖啡|茶费/.test(label))))})||trip.value.days[selected.value].expenses.some(e=>e.name===label)
+ if(duplicate&&!window.confirm('该费用可能已包含在地点参考消费或已有费用中。确认作为额外支出另行计入？'))return
  trip.value.days[selected.value].expenses.push({id:crypto.randomUUID(),name:label,amountCents:value});dirty.value=true;status.value='未保存'
 }
 function deleteExpense(index:number){if(busy.value||!trip.value)return;trip.value.days[selected.value].expenses.splice(index,1);dirty.value=true;status.value='未保存'}
@@ -247,7 +261,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
         <aside class="day-overview">
           <p class="eyebrow">当日概览</p><h2>第{{selected+1}}天</h2><div class="overview-stats"><div><strong>{{currentItems.length}}</strong><span>个景点</span></div><div><strong>{{dayMinutes}}</strong><span>分钟游览</span></div></div>
           <div class="ticket-total"><span>地点参考小计</span><strong>¥{{money(ticketSubtotal)}}</strong></div><p class="overview-note">地点消费和交通均为演示参考价，非实际报价。</p>
-          <section class="expense-panel"><h3>其他费用</h3><label>费用名称<input v-model="expenseName" maxlength="50" :disabled="busy"></label><label>费用金额（元）<input v-model="expenseAmount" inputmode="decimal" :disabled="busy"></label><button class="button" @click="addExpense" :disabled="busy">添加费用</button><ul><li v-for="(expense,index) in trip.days[selected].expenses" :key="expense.id">{{expense.name}} ¥{{money(expense.amountCents)}} <button @click="deleteExpense(Number(index))" :disabled="busy" :aria-label="'删除费用'+expense.name">删除</button></li></ul><p>当日交通参考 ¥{{money(trafficDay)}}</p><p v-if="trafficMissing" role="alert">部分交通数据缺失，总额和时间未包含缺失路段。</p><p>当日已知费用 ¥{{money(ticketSubtotal+expenseTotal+trafficDay)}}</p><p>全程已知费用 ¥{{money(tripTotal)}}</p><p>预算上限 ¥{{money(trip.budgetLimitCents)}}</p><p v-if="tripTotal>trip.budgetLimitCents" role="alert">超预算 ¥{{money(tripTotal-trip.budgetLimitCents)}}</p></section>
+          <section class="budget-breakdown"><h3>分类参考预算</h3><p class="muted">手动录入均为额外支出，计入其他。</p><table><thead><tr><th>类别</th><th>当天</th><th>全程</th></tr></thead><tbody><tr v-for="(label,key) in budgetLabels" :key="key" :data-budget-category="key"><th>{{label}}</th><td>¥{{money(dayBudget[key])}}</td><td>¥{{money(fullBudget[key])}}</td></tr></tbody><tfoot><tr><th>合计</th><td>¥{{money(Object.values(dayBudget).reduce((n,v)=>n+v,0))}}</td><td>¥{{money(Object.values(fullBudget).reduce((n,v)=>n+v,0))}}</td></tr></tfoot></table></section><section class="expense-panel"><h3>其他费用</h3><label>费用名称<input v-model="expenseName" maxlength="50" :disabled="busy"></label><label>费用金额（元）<input v-model="expenseAmount" inputmode="decimal" :disabled="busy"></label><button class="button" @click="addExpense" :disabled="busy">添加费用</button><ul><li v-for="(expense,index) in trip.days[selected].expenses" :key="expense.id">{{expense.name}} ¥{{money(expense.amountCents)}} <button @click="deleteExpense(Number(index))" :disabled="busy" :aria-label="'删除费用'+expense.name">删除</button></li></ul><p>当日交通参考 ¥{{money(trafficDay)}}</p><p v-if="trafficMissing" role="alert">部分交通数据缺失，总额和时间未包含缺失路段。</p><p>当日已知费用 ¥{{money(ticketSubtotal+expenseTotal+trafficDay)}}</p><p>全程已知费用 ¥{{money(tripTotal)}}</p><p>预算上限 ¥{{money(trip.budgetLimitCents)}}</p><p v-if="tripTotal>trip.budgetLimitCents" role="alert">超预算 ¥{{money(tripTotal-trip.budgetLimitCents)}}</p></section>
           <div class="route-map"><h3>路线顺序示意</h3><p class="calculation-note">按访问顺序绘制，非地理地图，不代表距离。</p><svg v-if="currentItems.length" viewBox="0 0 180 180" role="img" aria-label="当天访问顺序连线"><polyline :points="currentItems.map((_,i)=>`${30+(i%2)*110},${20+i*140/Math.max(1,currentItems.length-1)}`).join(' ')" fill="none" stroke="#588d6b" stroke-width="2"/><g v-for="(item,index) in currentItems" :key="item.id"><circle :cx="30+(Number(index)%2)*110" :cy="20+Number(index)*140/Math.max(1,currentItems.length-1)" r="12" fill="#284e40"/><text :x="30+(Number(index)%2)*110" :y="25+Number(index)*140/Math.max(1,currentItems.length-1)" text-anchor="middle" fill="white" font-size="13">{{Number(index)+1}}</text></g></svg></div>
           <div class="route-list"><h3>访问顺序</h3><ol v-if="currentItems.length"><li v-for="item in currentItems" :key="item.id"><button @click="focusStop(item.id)" :aria-pressed="activeStop===item.id">{{findSpot(item.attractionId)?.name || item.attractionId}}</button></li></ol><p v-else class="muted">加入景点后在这里查看。</p></div>
         </aside>
@@ -273,4 +287,5 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
 .appearance-controls{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:12px 0;font-size:14px}.appearance-controls label{display:flex;align-items:center;gap:8px}.appearance-controls select,.create-form select{min-height:44px;padding:8px;border:1px solid #cbd5c8;border-radius:6px;background:white;font:inherit}.appearance-controls span{font-size:12px;color:#69796d}.create-form{flex-wrap:wrap}.create-form label{min-width:100px;flex:1}.create-form input{width:100%;min-width:0}.style-ink{--green:#294b70;--line:#d4dfeb;--muted:#596d83;background:#f1f5fa;color:#223a52}.style-ink .day-overview{background:#e5edf6}.style-ink .hero-image{border-radius:8px}.style-ink .create-panel{border-color:#b9cadf}
 .recommend-panel{display:grid;gap:10px;border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:22px}.recommend-panel label{display:grid;gap:5px;font-size:13px}.recommend-panel input,.recommend-panel select{min-width:0;width:100%;min-height:44px}.recommendation{border-top:1px solid var(--line);padding-top:12px}.recommendation p{font-size:12px;overflow-wrap:anywhere}
 .check-in{display:grid;gap:10px;margin-top:16px}.check-in label{display:grid;gap:6px;font-size:14px}.check-in textarea,.check-in select{width:100%;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit}.check-in textarea{min-height:80px;resize:vertical}
+.budget-breakdown{margin-top:20px}.budget-breakdown table{width:100%;font-size:12px;border-collapse:collapse;margin-top:10px}.budget-breakdown th,.budget-breakdown td{padding:8px 2px;border-bottom:1px solid var(--line);text-align:right}.budget-breakdown th:first-child{text-align:left}
 </style>
