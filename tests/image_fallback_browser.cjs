@@ -42,8 +42,8 @@ async function ready(url){for(let i=0;i<100;i++){try{if((await fetch(url)).ok)re
   await page.getByRole('heading',{name:'还没有找到'}).waitFor();
   await page.getByRole('button',{name:'清除筛选'}).click();
   await page.getByRole('button',{name:'文化艺术',exact:true}).click();
-  assert.equal(await page.locator('.spot-card').count(),1);
-  await page.getByRole('button',{name:'加入当天',exact:false}).click();
+  assert.equal(await page.locator('.spot-card').count(),2);
+  await page.locator('.spot-card').filter({has:page.getByRole('heading',{name:'城市博物馆',exact:true})}).getByRole('button',{name:'加入当天',exact:false}).click();
   await page.getByRole('button',{name:'全部',exact:true}).click();
   await page.locator('.spot-card').filter({has:page.getByRole('heading',{name:'湖畔公园',exact:true})}).getByRole('button',{name:'加入当天',exact:false}).click();
   assert.equal(await page.locator('.itinerary-card').count(),2);
@@ -91,7 +91,7 @@ async function ready(url){for(let i=0;i<100;i++){try{if((await fetch(url)).ok)re
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:path.join(shots,'mobile.png'),fullPage:true});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
-  assert.ok(imageRequests.length<35,'No image request retry loop');
+  await page.waitForLoadState('networkidle');const settled=imageRequests.length;await new Promise(resolve=>setTimeout(resolve,500));assert.equal(imageRequests.length,settled,'No image request retry loop after settling');
   assert.ok(await page.locator('img[data-fallback="true"]').count()>0);
   assert.deepEqual(errors,[]);
   console.log('PASS image failure fallback without retry loop, dialog and complete editing flow; batches 2/3 time, wait, overtime, expenses, budget, route linkage, persistence; iteration three cross-day, duplicate rejection, duration persistence; integrated UI: search, category, detail, empty reset, add, reorder, subtotal, save/reload, 390px overflow, no page errors');

@@ -18,7 +18,7 @@ let browser;
   await page.route('**/api/v1/**',async route=>{
    const request=route.request(), url=new URL(request.url());
    let data;
-   if(url.pathname.endsWith('/attractions'))data=[{id:'spot-1',name:'湖畔公园',ticketCents:0}];
+   if(url.pathname.endsWith('/places'))data=[{id:'spot-1',name:'湖畔公园',estimatedCostCents:0,subtype:'自然风光',type:'attraction'}];
    else if(url.pathname.endsWith('/trips'))data=trips;
    else if(request.method()==='PUT'){
     if(failSave){await route.fulfill({status:500,json:{message:'模拟失败'}});return}

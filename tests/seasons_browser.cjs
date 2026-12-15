@@ -45,8 +45,8 @@ async function ready(url){for(let i=0;i<100;i++){try{if((await fetch(url)).ok)re
   await page.getByRole('heading',{name:'还没有找到'}).waitFor();
   await page.getByRole('button',{name:'清除筛选'}).click();
   await page.getByRole('button',{name:'文化艺术',exact:true}).click();
-  assert.equal(await page.locator('.spot-card').count(),1);
-  await page.getByRole('button',{name:'加入当天',exact:false}).click();
+  assert.equal(await page.locator('.spot-card').count(),2);
+  await page.locator('.spot-card').filter({has:page.getByRole('heading',{name:'城市博物馆',exact:true})}).getByRole('button',{name:'加入当天',exact:false}).click();
   await page.getByRole('button',{name:'全部',exact:true}).click();
   await page.locator('.spot-card').filter({has:page.getByRole('heading',{name:'湖畔公园',exact:true})}).getByRole('button',{name:'加入当天',exact:false}).click();
   assert.equal(await page.locator('.itinerary-card').count(),2);
