@@ -53,6 +53,8 @@ function editTime(field:'startMinutes'|'endMinutes',event:Event){
  if(busy.value||!trip.value)return
  const input=event.target as HTMLInputElement,day=trip.value.days[selected.value],parts=input.value.split(':'),value=Number(parts[0])*60+Number(parts[1])
  if(!input.value||!Number.isInteger(value)||value<0||value>=1440||(field==='startMinutes'?value>=day.endMinutes:value<=day.startMinutes)){input.value=clock(day[field]);status.value='每日开始时间须早于结束时间';return}
+ if(day[field]===value)return
+ rememberEdit()
  day[field]=value;dirty.value=true;status.value='未保存'
 }
 function addExpense(){
@@ -62,9 +64,10 @@ function addExpense(){
  const items=trip.value.days[selected.value].items
  const duplicate=items.some(item=>{const spot=findSpot(item.attractionId);return Boolean(spot&&(label.includes(spot.name)||spot.name.includes(label)||(spot.type==='food'&&/餐|饭|面食|小吃/.test(label))||(spot.type==='leisure'&&/休闲|娱乐|咖啡|茶费/.test(label))))})||trip.value.days[selected.value].expenses.some(e=>e.name===label)
  if(duplicate&&!window.confirm('该费用可能已包含在地点参考消费或已有费用中。确认作为额外支出另行计入？'))return
+ rememberEdit()
  trip.value.days[selected.value].expenses.push({id:crypto.randomUUID(),name:label,amountCents:value});dirty.value=true;status.value='未保存'
 }
-function deleteExpense(index:number){if(busy.value||!trip.value)return;trip.value.days[selected.value].expenses.splice(index,1);dirty.value=true;status.value='未保存'}
+function deleteExpense(index:number){if(busy.value||!trip.value)return;rememberEdit();trip.value.days[selected.value].expenses.splice(index,1);dirty.value=true;status.value='未保存'}
 function focusStop(id:string){activeStop.value=id;document.getElementById('stop-'+id)?.scrollIntoView({block:'nearest',behavior:'smooth'})}
 const saveLabel=computed(()=>busy.value?'正在处理':dirty.value?'有未保存修改':'已同步')
 function itemCost(item:ItineraryItem){return item.estimatedCostCents??findSpot(item.attractionId)?.ticketCents??0}
@@ -87,9 +90,35 @@ function imageFailed(event:Event){
 function imageFor(spot:Spot){return spot.image || '/images/lake.jpg'}
 
 const dirty=ref(false)
+const undoPoint=ref<{snapshot:string;day:number}|null>(null)
+let savedSnapshot=''
+let noteSession:string|null=null
+function rememberEdit(){
+ if(!trip.value)return
+ undoPoint.value={snapshot:JSON.stringify(trip.value),day:selected.value}
+ noteSession=null
+}
+function resetUndo(){
+ undoPoint.value=null
+ noteSession=null
+ savedSnapshot=trip.value?JSON.stringify(trip.value):''
+}
+function undoEdit(){
+ if(busy.value||!trip.value||!undoPoint.value)return
+ const {snapshot,day}=undoPoint.value
+ const restored:Trip=JSON.parse(snapshot)
+ if(restored.id!==trip.value.id)return
+ restored.revision=trip.value.revision
+ trip.value=restored
+ selected.value=day
+ undoPoint.value=null
+ noteSession=null
+ dirty.value=JSON.stringify(restored)!==savedSnapshot
+ status.value=dirty.value?'已撤销，仍有未保存修改':'已撤销，恢复到已保存状态'
+}
 let requestSequence=0
 function leaveAllowed(){return !busy.value && (!dirty.value || window.confirm('行程尚未保存，确认放弃编辑？'))}
-function back(){if(leaveAllowed()){requestSequence++;trip.value=null;dirty.value=false;status.value=''}}
+function back(){if(leaveAllowed()){requestSequence++;trip.value=null;resetUndo();dirty.value=false;status.value=''}}
 function unload(event:BeforeUnloadEvent){if(dirty.value || busy.value){event.preventDefault();event.returnValue=''}}
 window.addEventListener('beforeunload',unload)
 onBeforeUnmount(()=>window.removeEventListener('beforeunload',unload))
@@ -111,7 +140,7 @@ async function create(){
  try{
   const data=await api('/trips',{method:'POST',body:JSON.stringify({name:name.value,startDate:start.value,dayCount:dayCount.value,budgetLimitCents:Math.round(Number(budgetYuan.value)*100)})})
   if(sequence!==requestSequence)return
-  trip.value=data;selected.value=0;dirty.value=false;status.value='已创建'
+  trip.value=data;resetUndo();selected.value=0;dirty.value=false;status.value='已创建'
   await refresh()
  }catch(e:any){if(sequence===requestSequence)status.value=e.message}
  finally{if(sequence===requestSequence)busy.value=false}
@@ -123,13 +152,30 @@ async function open(id:string){
  try{
   const data=await api('/trips/'+id)
   if(sequence!==requestSequence)return
-  trip.value=data;selected.value=0;dirty.value=false;status.value='已加载'
+  trip.value=data;resetUndo();selected.value=0;dirty.value=false;status.value='已加载'
  }catch(e:any){if(sequence===requestSequence)status.value=e.message}
  finally{if(sequence===requestSequence)busy.value=false}
 }
-function add(spot:Spot){if(busy.value)return;const items=trip.value.days[selected.value].items;if(items.some((i:ItineraryItem)=>i.attractionId===spot.id)){status.value='当天已有该地点';return}items.push({id:crypto.randomUUID(),attractionId:spot.id,placeId:spot.id,order:items.length,durationMinutes:spot.defaultDurationMinutes ?? 60,estimatedCostCents:spot.ticketCents,costCategory:spot.type==='food'?'food':spot.type==='leisure'?'leisure':'ticket'});dirty.value=true;status.value='未保存'}
-function move(index:number,delta:number){if(busy.value)return;const items=trip.value.days[selected.value].items;const target=index+delta;if(target<0||target>=items.length)return;[items[index],items[target]]=[items[target],items[index]];items.forEach((i:ItineraryItem,n:number)=>i.order=n);dirty.value=true;status.value='未保存'}
-function remove(index:number){if(busy.value)return;const items=trip.value.days[selected.value].items;items.splice(index,1);items.forEach((i:ItineraryItem,n:number)=>i.order=n);dirty.value=true;status.value='未保存'}
+function add(spot:Spot){if(busy.value)return;const items=trip.value.days[selected.value].items;if(items.some((i:ItineraryItem)=>i.attractionId===spot.id)){status.value='当天已有该地点';return}rememberEdit();items.push({id:crypto.randomUUID(),attractionId:spot.id,placeId:spot.id,order:items.length,durationMinutes:spot.defaultDurationMinutes ?? 60,estimatedCostCents:spot.ticketCents,costCategory:spot.type==='food'?'food':spot.type==='leisure'?'leisure':'ticket'});dirty.value=true;status.value='未保存'}
+let dragged:{id:string;dayId:string}|null=null
+function beginDrag(item:ItineraryItem,event:DragEvent){
+ if(busy.value||!trip.value){event.preventDefault();return}
+ dragged={id:item.id,dayId:trip.value.days[selected.value].id}
+ event.dataTransfer?.setData('text/plain',item.id)
+ if(event.dataTransfer)event.dataTransfer.effectAllowed='move'
+}
+function dropItem(targetId:string){
+ const source=dragged;dragged=null
+ if(busy.value||!trip.value||!source)return
+ const day=trip.value.days[selected.value]
+ if(source.dayId!==day.id)return
+ const from=day.items.findIndex(i=>i.id===source.id),to=day.items.findIndex(i=>i.id===targetId)
+ if(from<0||to<0||from===to)return
+ rememberEdit()
+ const [item]=day.items.splice(from,1);day.items.splice(to,0,item);day.items.forEach((i,n)=>i.order=n);dirty.value=true;status.value='顺序已调整，未保存'
+}
+function move(index:number,delta:number){if(busy.value)return;const items=trip.value.days[selected.value].items;const target=index+delta;if(target<0||target>=items.length)return;rememberEdit();[items[index],items[target]]=[items[target],items[index]];items.forEach((i:ItineraryItem,n:number)=>i.order=n);dirty.value=true;status.value='未保存'}
+function remove(index:number){if(busy.value)return;const items=trip.value.days[selected.value].items;rememberEdit();items.splice(index,1);items.forEach((i:ItineraryItem,n:number)=>i.order=n);dirty.value=true;status.value='未保存'}
 function transfer(index:number,event:Event){
  const target=Number((event.target as HTMLSelectElement).value)
  ;(event.target as HTMLSelectElement).value=''
@@ -138,6 +184,7 @@ function transfer(index:number,event:Event){
  if(!destination||!item)return
  if(destination.items.some(i=>i.attractionId===item.attractionId)){status.value='目标日期已有该地点，未移动';return}
  if(destination.items.length>=20){status.value='目标日期最多安排20个景点';return}
+ rememberEdit()
  source.items.splice(index,1);destination.items.push(item)
  source.items.forEach((i,n)=>i.order=n);destination.items.forEach((i,n)=>i.order=n)
  dirty.value=true;status.value='已移至第'+destination.dayIndex+'天，未保存'
@@ -145,12 +192,16 @@ function transfer(index:number,event:Event){
 function duration(item:ItineraryItem,event:Event){
  const input=event.target as HTMLInputElement, value=Number(input.value)
  if(busy.value||!Number.isInteger(value)||value<1||value>720){input.value=String(item.durationMinutes);status.value='停留时间须为1至720的整数分钟';return}
+ if(item.durationMinutes===value)return
+ rememberEdit()
  item.durationMinutes=value;dirty.value=true;status.value='未保存'
 }
 function resizeTrip(event:Event){
  if(busy.value||!trip.value)return
  const input=event.target as HTMLSelectElement,n=Number(input.value),t=trip.value
  if(n<t.dayCount&&!window.confirm('缩短天数会删除末尾日期的景点和费用，确认？')){input.value=String(t.dayCount);return}
+ if(n===t.dayCount)return
+ rememberEdit()
  while(t.days.length<n){const i=t.days.length+1;t.days.push({id:crypto.randomUUID(),dayIndex:i,startMinutes:540,endMinutes:1260,items:[],expenses:[]})}
  t.days.splice(n);t.dayCount=n;selected.value=Math.min(selected.value,n-1);dirty.value=true
 }
@@ -158,22 +209,25 @@ function changeDate(event:Event){
  if(busy.value||!trip.value)return
  const input=event.target as HTMLInputElement
  if(!input.value||!window.confirm('确认整体平移旅行日期？')){input.value=trip.value.startDate;return}
+ if(trip.value.startDate===input.value)return
+ rememberEdit()
  trip.value.startDate=input.value;dirty.value=true
 }
 async function deleteTrip(){
  if(busy.value||!trip.value||!window.confirm('永久删除旅行及全部景点费用，确认？'))return
  busy.value=true
- try{await api('/trips/'+trip.value.id+'?baseRevision='+trip.value.revision,{method:'DELETE'});trip.value=null;dirty.value=false;await refresh();status.value='已删除'}catch(e:any){status.value=e.message}finally{busy.value=false}
+ try{await api('/trips/'+trip.value.id+'?baseRevision='+trip.value.revision,{method:'DELETE'});trip.value=null;resetUndo();dirty.value=false;await refresh();status.value='已删除'}catch(e:any){status.value=e.message}finally{busy.value=false}
 }
 function toggleVisit(item:ItineraryItem){
  if(busy.value)return
  if(item.visited&&!window.confirm('取消打卡将清除本条目的心得和评分，确认？'))return
+ rememberEdit()
  item.visited=!item.visited
  if(!item.visited){item.note='';item.rating=null}
  dirty.value=true;status.value='未保存'
 }
-function changeRating(item:ItineraryItem,event:Event){if(busy.value)return;const value=(event.target as HTMLSelectElement).value;item.rating=value?Number(value):null;dirty.value=true;status.value='未保存'}
-function changeNote(item:ItineraryItem,event:Event){if(busy.value)return;item.note=(event.target as HTMLTextAreaElement).value;dirty.value=true;status.value='未保存'}
+function changeRating(item:ItineraryItem,event:Event){if(busy.value)return;const value=(event.target as HTMLSelectElement).value;const rating=value?Number(value):null;if((item.rating??null)===rating)return;rememberEdit();item.rating=rating;dirty.value=true;status.value='未保存'}
+function changeNote(item:ItineraryItem,event:Event){if(busy.value)return;const note=(event.target as HTMLTextAreaElement).value;if((item.note??'')===note)return;if(noteSession!==item.id){rememberEdit();noteSession=item.id}item.note=note;dirty.value=true;status.value='未保存'}
 async function save(){
  if(busy.value || !trip.value)return
  const sequence=++requestSequence
@@ -184,7 +238,7 @@ async function save(){
  try{
   const data=await api('/trips/'+tripId,{method:'PUT',body:snapshot})
   if(sequence!==requestSequence || trip.value?.id!==tripId)return
-  trip.value=data;dirty.value=false;status.value='已保存'
+  trip.value=data;resetUndo();dirty.value=false;status.value='已保存'
   try{await refresh()}catch{status.value='已保存，列表刷新失败，可稍后重试'}
  }catch(e:any){if(sequence===requestSequence)status.value=e.message+'；当前编辑已保留'}
  finally{if(sequence===requestSequence)busy.value=false}
@@ -230,7 +284,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
 
     <section v-else class="editor">
       <button class="back-link" @click="back" :disabled="busy">← 返回列表</button>
-      <div class="editor-heading"><div><p class="eyebrow">{{trip.startDate}} 出发 · {{trip.dayCount}} 天 · 已安排 {{totalItems}} 站</p><h1>{{trip.name}}</h1></div><div class="save-actions"><span class="save-state" :class="{unsaved:dirty}"><span></span>{{saveLabel}}</span><button class="button primary" @click="save" :disabled="busy">{{busy?'保存中':'保存旅行'}}</button></div></div>
+      <div class="editor-heading"><div><p class="eyebrow">{{trip.startDate}} 出发 · {{trip.dayCount}} 天 · 已安排 {{totalItems}} 站</p><h1>{{trip.name}}</h1></div><div class="save-actions"><button class="button" @click="undoEdit" :disabled="busy||!undoPoint">撤销上一步</button><span class="save-state" :class="{unsaved:dirty}"><span></span>{{saveLabel}}</span><button class="button primary" @click="save" :disabled="busy">{{busy?'保存中':'保存旅行'}}</button></div></div>
       <section class="appearance-controls"><label>修改出发日期<input type="date" :value="trip.startDate" @change="changeDate" :disabled="busy"></label><label>调整旅行天数<select aria-label="调整旅行天数" :value="trip.dayCount" @change="resizeTrip" :disabled="busy"><option v-for="n in [2,3,4,5]" :key="n" :value="n">{{n}}天</option></select></label><button class="button" @click="deleteTrip" :disabled="busy">删除旅行</button></section><div class="workspace">
         <aside class="discovery">
           <section class="recommend-panel"><h2>按偏好推荐</h2><label>推荐类型<select v-model="recType" :disabled="recLoading"><option value="">全部</option><option value="food">美食</option><option value="leisure">休闲</option><option value="attraction">景点</option></select></label><label>偏好标签<input v-model="recTags" maxlength="200" placeholder="标签用英文逗号分隔" :disabled="recLoading"></label><label>开始分钟<input v-model.number="recStart" type="number" min="0" max="1439" :disabled="recLoading"></label><label>可用分钟<input v-model.number="recMinutes" type="number" min="1" max="1440" :disabled="recLoading"></label><label>参考费用上限（元）<input v-model="recBudget" inputmode="decimal" :disabled="recLoading"></label><button class="button" @click="recommend" :disabled="recLoading">{{recLoading?'推荐查询中':'查询推荐'}}</button><p v-if="recError" role="alert">{{recError}}</p><p v-if="recSearched&&!recommendations.length">没有满足条件的地点</p><article v-for="place in recommendations" :key="place.id" class="recommendation"><h3>{{place.name}}</h3><p>{{place.reason}}</p><button class="button compact" @click="add(place)" :disabled="busy">加入当天</button></article><p class="muted">规则推荐基于演示资料，不自动添加地点。</p></section>
@@ -250,8 +304,8 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
           <div class="time-controls"><label>开始时间<input type="time" :value="clock(trip.days[selected].startMinutes)" @change="editTime('startMinutes',$event)" :disabled="busy"></label><label>结束时间<input type="time" :value="clock(trip.days[selected].endMinutes)" @change="editTime('endMinutes',$event)" :disabled="busy"></label></div>
           <p class="calculation-note">交通使用课程演示参考表，非实时路线；缺失路段未计入。</p><p v-if="overtime" role="alert">超出每日结束时间 {{overtime}} 分钟</p>
           <div v-if="currentItems.length" class="timeline">
-            <article v-for="(item,index) in currentItems" :key="item.id" class="itinerary-card" :id="'stop-'+item.id" :class="{highlight:activeStop===item.id}">
-              <span class="stop-number">{{Number(index)+1}}</span><div class="itinerary-content"><div class="itinerary-title"><span class="muted">{{findSpot(item.attractionId)?.category || '景点'}}</span><span class="muted">停留 {{item.durationMinutes}} 分钟</span></div><h3>{{findSpot(item.attractionId)?.name || item.attractionId}}</h3><p>{{findSpot(item.attractionId)?.description || '给这一站留一段充裕的时间。'}}</p><p class="schedule-line">参考访问 {{clock(schedule[Number(index)].start)}}—{{clock(schedule[Number(index)].end)}}<span v-if="schedule[Number(index)].wait"> · 等待 {{schedule[Number(index)].wait}} 分钟</span><strong v-if="schedule[Number(index)].closed"> · 超过参考闭馆时间</strong></p><div class="item-edit"><label>停留分钟<input type="number" min="1" max="720" step="1" :value="item.durationMinutes" @change="duration(item,$event)" :disabled="busy" :aria-label="'停留分钟'+findSpot(item.attractionId)?.name"></label><label>移至日期<select @change="transfer(Number(index),$event)" :disabled="busy" :aria-label="'移动日期'+findSpot(item.attractionId)?.name"><option value="">选择日期</option><option v-for="(day,dayIndex) in trip.days" :key="day.id" :value="dayIndex" :disabled="Number(dayIndex)===selected">第{{day.dayIndex}}天</option></select></label></div><section class="check-in"><button class="button compact" @click="toggleVisit(item)" :disabled="busy" :aria-label="(item.visited?'取消打卡':'标记到访')+findSpot(item.attractionId)?.name">{{item.visited?'已到访 · 取消打卡':'标记已到访'}}</button><template v-if="item.visited"><label>个人评分<select :value="item.rating??''" @change="changeRating(item,$event)" :disabled="busy" :aria-label="'评分'+findSpot(item.attractionId)?.name"><option value="">未评分</option><option v-for="n in 5" :key="n" :value="n">{{n}}分</option></select></label><label>到访心得<textarea :value="item.note??''" @input="changeNote(item,$event)" maxlength="500" :disabled="busy" :aria-label="'心得'+findSpot(item.attractionId)?.name"></textarea></label><p class="muted">{{(item.note??'').length}}/500字 · 仅个人记录</p></template></section><div class="item-toolbar"><button @click="move(Number(index),-1)" :disabled="busy || index===0" :aria-label="'上移'+findSpot(item.attractionId)?.name">↑ 上移</button><button @click="move(Number(index),1)" :disabled="busy || index===currentItems.length-1" :aria-label="'下移'+findSpot(item.attractionId)?.name">↓ 下移</button><button @click="remove(Number(index))" :disabled="busy" class="danger">删除</button></div></div>
+            <article v-for="(item,index) in currentItems" :key="item.id" class="itinerary-card" @dragover.prevent @drop.prevent="dropItem(item.id)" :id="'stop-'+item.id" :class="{highlight:activeStop===item.id}">
+              <button class="drag-handle" :draggable="!busy" @dragstart="beginDrag(item,$event)" @dragend="dragged=null" :disabled="busy" :aria-label="'拖动排序'+findSpot(item.attractionId)?.name" title="拖动到另一张行程卡片；也可使用上移下移">⠿ 拖动</button><span class="stop-number">{{Number(index)+1}}</span><div class="itinerary-content"><div class="itinerary-title"><span class="muted">{{findSpot(item.attractionId)?.category || '景点'}}</span><span class="muted">停留 {{item.durationMinutes}} 分钟</span></div><h3>{{findSpot(item.attractionId)?.name || item.attractionId}}</h3><p>{{findSpot(item.attractionId)?.description || '给这一站留一段充裕的时间。'}}</p><p class="schedule-line">参考访问 {{clock(schedule[Number(index)].start)}}—{{clock(schedule[Number(index)].end)}}<span v-if="schedule[Number(index)].wait"> · 等待 {{schedule[Number(index)].wait}} 分钟</span><strong v-if="schedule[Number(index)].closed"> · 超过参考闭馆时间</strong></p><div class="item-edit"><label>停留分钟<input type="number" min="1" max="720" step="1" :value="item.durationMinutes" @change="duration(item,$event)" :disabled="busy" :aria-label="'停留分钟'+findSpot(item.attractionId)?.name"></label><label>移至日期<select @change="transfer(Number(index),$event)" :disabled="busy" :aria-label="'移动日期'+findSpot(item.attractionId)?.name"><option value="">选择日期</option><option v-for="(day,dayIndex) in trip.days" :key="day.id" :value="dayIndex" :disabled="Number(dayIndex)===selected">第{{day.dayIndex}}天</option></select></label></div><section class="check-in"><button class="button compact" @click="toggleVisit(item)" :disabled="busy" :aria-label="(item.visited?'取消打卡':'标记到访')+findSpot(item.attractionId)?.name">{{item.visited?'已到访 · 取消打卡':'标记已到访'}}</button><template v-if="item.visited"><label>个人评分<select :value="item.rating??''" @change="changeRating(item,$event)" :disabled="busy" :aria-label="'评分'+findSpot(item.attractionId)?.name"><option value="">未评分</option><option v-for="n in 5" :key="n" :value="n">{{n}}分</option></select></label><label>到访心得<textarea :value="item.note??''" @input="changeNote(item,$event)" @blur="noteSession=null" maxlength="500" :disabled="busy" :aria-label="'心得'+findSpot(item.attractionId)?.name"></textarea></label><p class="muted">{{(item.note??'').length}}/500字 · 仅个人记录</p></template></section><div class="item-toolbar"><button @click="move(Number(index),-1)" :disabled="busy || index===0" :aria-label="'上移'+findSpot(item.attractionId)?.name">↑ 上移</button><button @click="move(Number(index),1)" :disabled="busy || index===currentItems.length-1" :aria-label="'下移'+findSpot(item.attractionId)?.name">↓ 下移</button><button @click="remove(Number(index))" :disabled="busy" class="danger">删除</button></div></div>
             </article>
           </div>
           <div v-else class="empty-state day-empty"><span class="empty-symbol">＋</span><h3>给今天选一个起点</h3><p>从左侧加入喜欢的景点，<br>再用上下移动调整访问顺序。</p></div>
@@ -288,4 +342,5 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
 .recommend-panel{display:grid;gap:10px;border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:22px}.recommend-panel label{display:grid;gap:5px;font-size:13px}.recommend-panel input,.recommend-panel select{min-width:0;width:100%;min-height:44px}.recommendation{border-top:1px solid var(--line);padding-top:12px}.recommendation p{font-size:12px;overflow-wrap:anywhere}
 .check-in{display:grid;gap:10px;margin-top:16px}.check-in label{display:grid;gap:6px;font-size:14px}.check-in textarea,.check-in select{width:100%;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit}.check-in textarea{min-height:80px;resize:vertical}
 .budget-breakdown{margin-top:20px}.budget-breakdown table{width:100%;font-size:12px;border-collapse:collapse;margin-top:10px}.budget-breakdown th,.budget-breakdown td{padding:8px 2px;border-bottom:1px solid var(--line);text-align:right}.budget-breakdown th:first-child{text-align:left}
+.drag-handle{min-height:44px;border:1px solid var(--line);border-radius:6px;background:white;cursor:grab;margin-bottom:8px;padding:6px 12px;font-size:14px}
 </style>
