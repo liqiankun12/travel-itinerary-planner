@@ -79,6 +79,7 @@ with tempfile.TemporaryDirectory() as folder:
  assert req('/trips/'+trip['id']+'?baseRevision='+str(current['revision']),method='DELETE')[0]==409
  assert req('/trips/'+trip['id'])[0]==200
  from backup_database import backup
+ original=req('/trips/'+trip['id'])
  backup_path=Path(folder)/'copy.db';backup(main.DB,backup_path)
  import sqlite3
  from contextlib import closing
@@ -90,5 +91,10 @@ with tempfile.TemporaryDirectory() as folder:
  assert req('/trips/'+trip['id']+'?baseRevision='+str(out['data']['revision']),method='DELETE')[0]==200
  assert req('/trips/'+trip['id'])[0]==404
  with closing(sqlite3.connect(backup_path)) as check:assert check.execute('SELECT count(*) FROM trips').fetchone()[0]==1
+ restored=Path(folder)/'restored.db'
+ backup(backup_path,restored)
+ main.DB=restored
+ assert original[0]==200 and req('/trips/'+trip['id'])==original
+ print('PASS restored trip and revision')
  server.should_exit=True;thread.join(5)
 print('PASS backup integrity and isolation, date save, stale-delete409, delete404; S4-B01 place filters, legacy normalization, placeId-only save, mismatch rollback, protected snapshot, repeated normalization; stability HTTP: baseline plus 12 malformed input cases, rollback, 404/409, valid expenses and TRIP_SAVED')

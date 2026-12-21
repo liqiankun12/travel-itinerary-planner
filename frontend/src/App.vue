@@ -318,7 +318,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
           <div class="day-heading"><div><p class="eyebrow">{{dayDate(selected)}}</p><h2>今天，慢慢走。</h2></div><span class="day-hours">{{clock(trip.days[selected].startMinutes)}} — {{clock(trip.days[selected].endMinutes)}}</span></div>
           <div class="time-controls"><label>开始时间<input type="time" :value="clock(trip.days[selected].startMinutes)" @change="editTime('startMinutes',$event)" :disabled="busy"></label><label>结束时间<input type="time" :value="clock(trip.days[selected].endMinutes)" @change="editTime('endMinutes',$event)" :disabled="busy"></label></div>
           <p class="calculation-note">交通使用课程演示参考表，非实时路线；缺失路段未计入。</p><section v-if="conflicts.length" class="issues">
-            <strong>当天提醒 · {{conflicts.length}}</strong>
+            <span role="alert" class="sr-conflicts">{{conflicts.map(c=>c.message).join("。")}}</span><strong>当天提醒 · {{conflicts.length}}</strong>
             <button v-for="issue in conflicts" :key="issue.id+issue.message" @click="focusStop(issue.id)">{{issue.message}} · 定位</button>
           </section>
           <div v-if="currentItems.length" class="timeline">
@@ -377,6 +377,7 @@ onMounted(()=>refresh().catch((e)=>status.value=e.message))
 .check-in{display:grid;gap:10px;margin-top:16px}.check-in label{display:grid;gap:6px;font-size:14px}.check-in textarea,.check-in select{width:100%;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit}.check-in textarea{min-height:80px;resize:vertical}
 .budget-breakdown{margin-top:20px}.budget-breakdown table{width:100%;font-size:12px;border-collapse:collapse;margin-top:10px}.budget-breakdown th,.budget-breakdown td{padding:8px 2px;border-bottom:1px solid var(--line);text-align:right}.budget-breakdown th:first-child{text-align:left}
 .drag-handle{min-height:44px;border:1px solid var(--line);border-radius:6px;background:white;cursor:grab;margin-bottom:8px;padding:6px 12px;font-size:14px}
+.sr-conflicts{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .issues{display:grid;gap:8px;background:#fff5df;color:#693e13;padding:14px;border-radius:10px}
 .issues button{text-align:left;padding:10px;background:white;color:inherit;border:1px solid #dec397;border-radius:6px;cursor:pointer}
 .trip-paper{display:none}
